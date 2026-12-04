@@ -1,0 +1,1441 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABP Öğrenme Rehberi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE everyday learning for engineers: calm, exact, a spec you can poke at
+   IDEA a protocol analyzer printout: frames as coloured byte blocks travelling one wire
+   PICTURE one TCP pipe carrying interleaved frames of several task streams in both directions, live
+   COLOUR white reading ground, steel #d5dbe0 bands and panels, black ink, alarm red for ABP and what matters; night #16191c
+   TYPE Inter Tight 700 titles, Inter text, JetBrains Mono only for bytes and code
+   LAYOUT title + study map across the top, wire full width beneath; sections text left / figure right above 980px, stacked below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#0e1012,#e9edf0);--mute:light-dark(#47505a,#a7b1ba);--steel:light-dark(#d5dbe0,#22282d);--panel:light-dark(#eef1f3,#1d2125);--line:light-dark(#b9c2ca,#3a434b);--red:light-dark(#e8251a,#ff5a4e);--on-red:light-dark(#ffffff,#16191c);--redbg:light-dark(#fde6e4,#3b1f1d);--s3:light-dark(#5f6c78,#8e9ba7);--on-s3:light-dark(#ffffff,#0e1012);--fs:light-dark(#97a3ad,#55616b);--fl:light-dark(#c9d1d8,#3b444c);--partbg:light-dark(#0e1012,#0a0c0e);--sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--disp:"Inter Tight",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 var(--sans);overflow-x:clip}
+h1{font:700 clamp(34px,5vw,52px)/1.05 var(--disp);letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+h2{font:700 clamp(26px,3.2vw,34px)/1.1 var(--disp);letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h3{font:600 20px/1.25 var(--disp);margin:24px 0 8px}
+h4{font:600 16px/1.3 var(--sans);margin:18px 0 6px}
+p{margin:0 0 12px}
+ul,ol{margin:0 0 12px;padding-left:1.2em}
+li{margin:3px 0}
+a{color:inherit;text-decoration-color:var(--red);text-underline-offset:3px}
+code{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;font:13.5px/1.5 var(--mono);overflow-x:auto;margin:0 0 14px;white-space:pre}
+pre code{font-size:inherit;overflow-wrap:normal}
+.small{font-size:14px;color:var(--mute)}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--steel)}
+.top{display:grid;gap:20px 48px}
+@media(min-width:980px){.top{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}}
+.lede{font-size:18px;max-width:62ch}
+.map{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px 18px;font-size:15px}
+.map h4{margin-top:0}
+.map ol{margin:0;padding-left:1.1em}
+.fig{position:relative;min-height:240px;margin-top:22px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+#wire text{font:600 13px var(--sans)}
+.agb{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+#wire .agt{font:700 17px var(--disp);fill:var(--ink)}
+.ags{fill:var(--mute)}
+.pp{fill:var(--panel);stroke:var(--ink);stroke-width:1.5}
+.pm{stroke:var(--line);stroke-dasharray:6 6}
+#wire .lc{fill:var(--ink);font-weight:500}
+#wire g text{font:600 13px var(--mono)}
+.f0 rect{fill:var(--ink)}
+.f0 text{fill:var(--bg)}
+.f1 rect{fill:var(--red)}
+.f1 text{fill:var(--on-red)}
+.f3 rect{fill:var(--s3)}
+.f3 text{fill:var(--on-s3)}
+.f5 rect{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+.f5 text{fill:var(--ink)}
+.f2 rect{fill:var(--redbg);stroke:var(--red);stroke-width:1.5;stroke-dasharray:4 3}
+.f2 text{fill:var(--red)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14.5px;margin-top:12px}
+.chip{display:inline-block;width:22px;height:16px;border-radius:3px;vertical-align:-3px;margin-right:7px}
+.c0{background:var(--ink)}
+.c1{background:var(--red)}
+.c3{background:var(--s3)}
+.c5{background:var(--bg);border:1.5px solid var(--ink)}
+.c2{background:var(--redbg);border:1.5px dashed var(--red)}
+.bytes{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;margin:14px 0 8px}
+.g{display:flex;flex-direction:column;justify-content:space-between;border-radius:6px;padding:8px 10px;min-width:64px}
+.g code{font:600 15px/1.35 var(--mono);overflow-wrap:anywhere}
+.g small{font-size:13px;margin-top:4px;line-height:1.3}
+.gv{background:var(--ink);color:var(--bg)}
+.gt{background:var(--red);color:var(--on-red)}
+.gf{background:var(--s3);color:var(--on-s3)}
+.gs{background:var(--fs);color:var(--ink)}
+.gl{background:var(--fl);color:var(--ink)}
+.gp{background:var(--bg);color:var(--ink);border:1.5px dashed var(--s3);flex:1 1 200px}
+.nav{background:var(--bg);border-bottom:1px solid var(--line)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:5}}
+.scroll{display:flex;gap:2px;overflow-x:auto;padding:6px max(5vw,16px);white-space:nowrap}
+.scroll a{flex:none;padding:9px 10px;border-radius:6px;text-decoration:none;font-size:14px}
+.scroll a:hover,.scroll a:focus-visible{background:var(--panel)}
+.scroll .sep{flex:none;width:1px;background:var(--line);margin:8px 8px}
+.part{background:var(--partbg);color:#f2f4f6}
+.part p{max-width:70ch;font-size:18px;margin:0;color:#c9d1d8}
+.part h2{font-size:clamp(30px,4vw,44px)}
+main{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.sec{max-width:1240px;margin:0 auto;display:grid;gap:18px 48px;padding-block:clamp(30px,4vw,54px);border-top:1px solid var(--line)}
+.sec:first-child{border-top:0}
+@media(min-width:980px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two>.full{grid-column:1/-1}}
+.txt{max-width:70ch}
+.why{background:var(--redbg);border-radius:10px;padding:12px 16px;margin-top:6px}
+.why b:first-child{color:var(--red)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:clamp(14px,2.4vw,22px)}
+.panel>h4:first-child{margin-top:0}
+.layers{display:grid;gap:6px}
+.layers div{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:12px;padding:10px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-size:15px}
+.layers b{font-weight:600}
+.layers .hot{border:2px solid var(--red);background:var(--redbg)}
+.tape{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0 14px}
+.tape span{font:600 13px var(--mono);padding:6px 7px;border-radius:4px;background:var(--bg);border:1px solid var(--line)}
+.tape .h{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tape .p{background:var(--fl);border-color:var(--fl)}
+.tape .u{background:var(--red);color:var(--on-red);border-color:var(--red)}
+.tape .d{background:var(--s3);color:var(--on-s3);border-color:var(--s3)}
+label{font-size:15px;font-weight:500}
+input,select,textarea{font:16px var(--sans);padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+textarea{font:15px/1.5 var(--mono);min-height:96px;resize:vertical}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red);vertical-align:-5px;margin-right:8px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button{font:500 15px var(--sans);min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.segs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.flds{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:8px 12px;align-items:center;margin:12px 0}
+@media(max-width:600px){.flds{grid-template-columns:1fr;gap:4px}}
+.br{display:grid;grid-template-columns:minmax(0,17em) minmax(0,1fr) 5.2em;gap:10px;align-items:center;margin:7px 0;font-size:15px}
+.bt{height:22px;background:color-mix(in srgb,var(--line) 45%,transparent);border-radius:4px;overflow:hidden}
+.bt i{display:block;height:100%;background:var(--s3)}
+.bt i.hot{background:var(--red)}
+.br b{font:600 14px var(--mono);text-align:right;white-space:nowrap}
+@media(max-width:600px){.br{grid-template-columns:minmax(0,1fr) 5em;gap:2px 10px}.br .bl{grid-column:1/-1}}
+.dump{display:grid;margin-top:8px;font-size:14px}
+.dump div{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}
+.dump code{color:var(--red);font-size:13.5px}
+.dump span{white-space:pre-wrap}
+@media(max-width:600px){.dump div{grid-template-columns:1fr;gap:2px}}
+.err{color:var(--red);font-weight:600}
+.hol{display:grid;grid-template-columns:7.5em repeat(10,minmax(0,1fr)) 4.4em;gap:5px 3px;align-items:center;font-size:14px}
+.hol .c{height:32px;border-radius:4px;display:grid;place-items:center;font:600 13px var(--mono)}
+.c.A{background:var(--s3);color:var(--on-s3)}
+.c.B,.c.C,.c.D{background:var(--red);color:var(--on-red)}
+.c.lost{border:2px dashed var(--red);color:var(--red)}
+.trk{grid-column:2/span 10;position:relative;height:22px;background:color-mix(in srgb,var(--line) 40%,transparent);border-radius:4px}
+.trk i{position:absolute;top:0;bottom:0;left:0;border-radius:4px;background:var(--s3)}
+.trk i.r{background:var(--red)}
+.trk i.wait{background:repeating-linear-gradient(135deg,var(--red) 0 4px,transparent 4px 8px);border:1px solid var(--red)}
+.hol .res{font:600 13px var(--mono);white-space:nowrap;text-align:right}
+.hol .ax{font:13px var(--mono);color:var(--mute);text-align:center}
+.hol .lab b{font-family:var(--mono)}
+@media(max-width:600px){.hol{grid-template-columns:3.4em repeat(10,minmax(0,1fr)) 2.9em}.lx{display:none}.hol .c{font-size:12px;height:28px}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px;margin-top:12px}
+.kpis div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kpis b{display:block;font:700 clamp(22px,3vw,28px)/1.1 var(--disp);white-space:nowrap}
+.kpis span{font-size:14px;color:var(--mute)}
+.kpis .hot b{color:var(--red)}
+.pcf{position:relative;height:250px;margin-top:8px}
+.pcf>svg{position:absolute;inset:0;width:100%;height:100%}
+.pcf text{font:13px var(--sans);fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.hb{fill:var(--s3)}
+.pl{stroke:var(--red);stroke-width:2}
+.pl.m{stroke:var(--ink);stroke-dasharray:4 4}
+.axl{stroke:var(--line)}
+.seq{display:grid;gap:0;font-size:14.5px}
+.sq{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 18px;align-items:center}
+.sq.hd{font-weight:600;padding-bottom:4px}
+.sq.hd>div:first-child{display:flex;justify-content:space-between}
+.ar{position:relative;padding:6px 18px 16px;border-inline:2px solid var(--ink);color:var(--ink)}
+.ar span{display:block;text-align:center;font:600 13.5px/1.35 var(--mono);overflow-wrap:anywhere}
+.ar::after{content:"";position:absolute;left:4px;right:4px;bottom:9px;height:2px;background:currentColor}
+.ar::before{content:"";position:absolute;bottom:4px;border:6px solid transparent}
+.ar.r::before{right:0;border-left:9px solid currentColor;border-right:0}
+.ar.l::before{left:0;border-right:9px solid currentColor;border-left:0}
+.ar.x::before{right:0;border-left:9px solid currentColor;border-right:0}
+.ar.tcp{color:var(--mute)}
+.ar.task{color:var(--red)}
+.ar.push{color:var(--red)}
+.ar.push::after{background:repeating-linear-gradient(90deg,currentColor 0 6px,transparent 6px 10px)}
+.sq .nt{color:var(--ink);font-size:14.5px;padding:4px 0}
+@media(max-width:700px){.sq{grid-template-columns:1fr;gap:0}.sq .nt{padding:0 0 10px;color:var(--mute)}.sq.hd .nt{display:none}}
+.stk{display:grid;grid-template-columns:minmax(0,1fr) 2em minmax(0,1fr);gap:6px 8px;align-items:stretch;font-size:15px}
+.stk>div{padding:9px 12px;border-radius:6px;background:var(--panel);border:1px solid var(--line)}
+.stk>.op{display:grid;place-items:center;background:none;border:0;padding:0;font:600 17px var(--mono);color:var(--mute)}
+.stk>.op.ch{color:var(--red)}
+.stk>.nw{border:2px solid var(--red);background:var(--redbg)}
+.stk>.hd{background:none;border:0;padding:0 2px;font-weight:600;color:var(--mute);font-size:14px}
+.arch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.75fr) minmax(0,1fr);gap:14px;align-items:center}
+.ag{border:1.5px dashed var(--line);border-radius:12px;padding:12px;display:grid;gap:7px}
+.ag h4{margin:0 0 2px;text-align:center}
+.ly{padding:9px 12px;border-radius:6px;font-size:14.5px;text-align:center;border:1px solid var(--line);background:var(--panel)}
+.ly.lib{background:var(--redbg);border:1.5px solid var(--red);text-align:left}
+.ly.sock{background:var(--steel)}
+.wirebox{text-align:center;font-size:14px}
+.wirebox .tape{justify-content:center}
+.harn{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:10px}
+.harn div{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:14.5px;background:var(--bg)}
+@media(max-width:700px){.arch{grid-template-columns:1fr}}
+.pipe{display:flex;gap:8px;align-items:stretch}
+.st{flex:1 1 0;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);font-size:14.5px;display:flex;flex-direction:column;gap:6px}
+.st h4{margin:0}
+.st .tape{margin:0}
+.st small{font-size:13px;color:var(--mute);margin-top:auto}
+.st.ok small{color:var(--ink)}
+.st.no{background:var(--steel)}
+.arw{flex:none;align-self:center;font:600 20px var(--mono);color:var(--mute)}
+.arw::before{content:"→"}
+@media(max-width:820px){.pipe{flex-direction:column}.arw{align-self:center}.arw::before{content:"↓"}}
+.states{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14.5px}
+.states span{padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg)}
+.states i{font-style:normal;color:var(--mute)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:14px;color:var(--mute);border-bottom:2px solid var(--ink)}
+.nw-r{white-space:nowrap}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.tag.hi{background:var(--ink);color:var(--bg)}
+.tag.md{background:var(--fl);color:var(--ink)}
+details{border-bottom:1px solid var(--line);padding:10px 0}
+summary{cursor:pointer;font-weight:600;font-size:16.5px;min-height:28px}
+details>div{padding:8px 0 4px;max-width:78ch}
+.copy{float:right;min-height:36px;padding:4px 12px;font-size:14px;margin:0 0 6px}
+.cols2{display:grid;gap:4px 40px}
+@media(min-width:980px){.cols2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+footer{background:var(--steel);font-size:14.5px}
+@media(max-width:600px){table{font-size:14px}th,td{padding:7px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;white-space:normal;color:var(--mute);font-size:13px;font-weight:600}.stack td:empty{display:none}.layers div{grid-template-columns:1fr;gap:2px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<script>const stackObs=new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}});stackObs.observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>ABP'yi sıfırdan anlamak: ağ temelleri ve projemiz</h1>
+        <p class="lede">CSE 476 projemiz için çalışma rehberi. İlk kısım ABP'nin üstüne kurulduğu kavramları anlatıyor: TCP, çerçeveleme, kodlama, HTTP/1.1, HTTP/2, baş-tıkanması, akış kontrolü, zamanlama ve ölçüm. İkinci kısım projenin kendisi: ajanlar arası HTTP + JSON trafiğinin yerine ne koyduğumuz, nasıl koyduğumuz ve hangi sonuçları beklediğimiz.</p>
+        <p class="small">Kaynaklar: <code>ABP_Project_Proposal.pdf</code> ve <code>IMPLEMENTATION_PLAN.md</code> (revizyon 3). "Beklentiler" bölümündeki her şey henüz ölçülmemiş hipotezdir.</p>
+      </div>
+      <aside class="map" aria-label="Önerilen çalışma sırası">
+        <h4>Ekip olarak nasıl çalışın</h4>
+        <ol>
+          <li>Herkes Temeller kısmını baştan sona okur ve etkileşimli kutularla oynar (yaklaşık 1,5 saat).</li>
+          <li>Herkes "Neyin yerine ne" ve "Bağlantının yaşamı" bölümlerini anlatabilecek hale gelir.</li>
+          <li>Sonra herkes kendi modülüne derinleşir: <b>Ahmet</b> çerçeve, tipler, kodlama · <b>Sultan</b> akış kontrolü, zamanlayıcı · <b>Evrim</b> HTTP/1.1, HTTP/2, SSE, ajan protokolleri · <b>Rüya</b> ölçüm, deney düzeneği, beklentiler.</li>
+          <li>Sonda zor soruları birbirinize sorun ve kendinizi sınayın.</li>
+        </ol>
+      </aside>
+    </div>
+
+    <div class="fig" role="img" aria-label="Ajan A ile Ajan B arasında tek bir TCP bağlantısı; üst şeritte A'dan B'ye, alt şeritte B'den A'ya farklı akışlara ait çerçeveler karışık sırayla akıyor.">
+      <svg id="wire"></svg>
+    </div>
+    <div class="legend" aria-hidden="false">
+      <span><i class="chip c1"></i>Akış 1: kod üretimi, öncelik 1 (acil), token token güncelleme</span>
+      <span><i class="chip c3"></i>Akış 3: 1 MB dosya, öncelik 6, 16 KB'lık DATA parçaları</span>
+      <span><i class="chip c5"></i>Akış 5: uzun süren görev, ilerleme yüzdesi</span>
+      <span><i class="chip c2"></i>Akış 2: B'nin kendiliğinden açtığı push bildirimi</span>
+      <span><i class="chip c0"></i>Akış 0: bağlantı kontrolü (PING, WINDOW_UPDATE)</span>
+    </div>
+    <p class="small" style="margin-top:12px">ABP'nin özü bu resim: tek bir kalıcı TCP bağlantısı içinde birçok görev aynı anda, iki yönde taşınıyor. Her çerçeve hangi akışa ait olduğunu 11 baytlık başlığındaki <b>Akış ID</b> alanıyla söylüyor. Aşağıdaki çerçeve, akış 1'e "Mer" token'ını taşıyan bir TASK_UPDATE (toplam 20 bayt):</p>
+    <div class="bytes">
+      <span class="g gv"><code>01</code><small>Sürüm · 1 B</small></span>
+      <span class="g gt"><code>04</code><small>Tip · 1 B</small></span>
+      <span class="g gf"><code>00</code><small>Bayrak · 1 B</small></span>
+      <span class="g gs"><code>00 00 00 01</code><small>Akış ID · 4 B</small></span>
+      <span class="g gl"><code>00 00 00 09</code><small>Uzunluk · 4 B</small></span>
+      <span class="g gp"><code>95 01 0a a3 4d 65 72 00 c0</code><small>Yük · Uzunluk kadar bayt (MessagePack)</small></span>
+    </div>
+  </div>
+</header>
+
+<nav class="nav" aria-label="Bölümler">
+  <div class="scroll">
+    <a href="#katmanlar">Katmanlar</a><a href="#tcp">TCP</a><a href="#cerceveleme">Çerçeveleme</a><a href="#kodlama">Kodlama</a><a href="#http1">HTTP/1.1</a><a href="#http2">HTTP/2</a><a href="#hol">Baş-tıkanması</a><a href="#akis">Akış ve push</a><a href="#ajanlar">MCP ve A2A</a><a href="#akis-kontrolu">Akış kontrolü</a><a href="#zamanlama">Zamanlama</a><a href="#olcum">Ölçüm</a>
+    <span class="sep" aria-hidden="true"></span>
+    <a href="#yerine">Neyin yerine ne</a><a href="#cerceve">Çerçeve</a><a href="#tipler">Tipler</a><a href="#yasam">Bağlantının yaşamı</a><a href="#govde">Baş ve gövde</a><a href="#abp-kontrol">Kredi ve zamanlayıcı</a><a href="#mimari">Mimari ve kod</a><a href="#duzenek">Deney düzeneği</a><a href="#beklenti">Beklentiler</a>
+    <span class="sep" aria-hidden="true"></span>
+    <a href="#sunum">Sunum akışı</a><a href="#sorular">Zor sorular</a><a href="#sozluk">Sözlük</a><a href="#sina">Kendini sına</a>
+  </div>
+</nav>
+
+<section class="band part">
+  <div class="wrap">
+    <h2>Temeller: ABP'nin üstüne kurulduğu fikirler</h2>
+    <p>Her bölüm bir kavramı anlatıyor ve kırmızı bir "ABP için anlamı" kutusuyla bitiyor. Sunumda bu kutulardaki cümleler, tasarım kararlarınızın gerekçesi olacak.</p>
+  </div>
+</section>
+
+<main>
+
+<section class="sec two" id="katmanlar">
+  <div class="txt">
+    <h2>ABP, HTTP'nin oturduğu sandalyeye oturuyor</h2>
+    <p>İnternet katmanlı çalışır. Her katman alttakinin hizmetini kullanır ve üsttekine daha kullanışlı bir hizmet sunar. Alttan üste:</p>
+    <ul>
+      <li><b>Bağlantı katmanı</b> (Ethernet, Wi-Fi, 4G/5G): bitleri bir sonraki cihaza taşır.</li>
+      <li><b>Ağ katmanı (IP)</b>: paketi hedef adrese yönlendirir. Hiçbir garanti vermez: paket kaybolabilir, sırası bozulabilir, çoğalabilir.</li>
+      <li><b>Taşıma katmanı (TCP, UDP)</b>: TCP, IP'nin güvensiz paketlerinden güvenilir ve sıralı bir bayt akışı üretir; port numarasıyla süreçleri ayırır. UDP sadece tek tek paket (datagram) taşır.</li>
+      <li><b>TLS</b> (isteğe bağlı): TCP'nin üstünde şifreleme ve kimlik doğrulama.</li>
+      <li><b>Uygulama katmanı</b> (HTTP, DNS, SMTP ve ABP): mesajların biçimi, anlamı ve sırası.</li>
+    </ul>
+    <p>ABP uygulama katmanında, doğrudan TCP'nin (ya da TLS'in) üstünde durur. IP'ye ve TCP'ye dokunmuyoruz; sadece TCP'nin verdiği bayt akışını nasıl kullandığımızı değiştiriyoruz.</p>
+    <div class="why"><b>ABP için anlamı:</b> Sunumdaki ilk cümleniz şu olabilir: "ABP yeni bir taşıma protokolü değil; TCP'nin üstünde, HTTP'nin yerine geçen bir uygulama katmanı protokolü." Bu yüzden TCP'nin güvenilirliğini, sıralamasını ve tıkanıklık kontrolünü bedavaya alıyoruz, ama kusurlarını da (paket kaybında baş-tıkanması) miras alıyoruz.</div>
+  </div>
+  <div class="panel">
+    <h4>Katman yığını: ABP nerede?</h4>
+    <div class="layers">
+      <div class="hot"><b>Uygulama</b><span><b>ABP</b> (önerimiz) · bugün: HTTP/1.1, HTTP/2</span></div>
+      <div><b>Güvenlik</b><span>TLS (isteğe bağlı; tüm protokollerde aynı ayarla)</span></div>
+      <div><b>Taşıma</b><span>TCP: güvenilir, sıralı bayt akışı</span></div>
+      <div><b>Ağ</b><span>IP: en iyi çaba ile paket iletimi</span></div>
+      <div><b>Bağlantı</b><span>Ethernet, Wi-Fi, mobil</span></div>
+    </div>
+    <p class="small" style="margin-top:12px">Önerideki başlık bunu söylüyor: "Layer: Application Layer (on top of Transport Layer / TCP)".</p>
+  </div>
+</section>
+
+<section class="sec two" id="tcp">
+  <div class="txt">
+    <h2>TCP güvenilir ama mesaj bilmeyen bir bayt şerididir</h2>
+    <h3>Bağlantı kurmak bir gidiş-dönüş sürer</h3>
+    <p>TCP veri göndermeden önce üçlü el sıkışma yapar: SYN, SYN-ACK, ACK. Bu bir <b>RTT</b> (round-trip time, gidiş-dönüş süresi) eder. TLS 1.3 eklenirse bir RTT daha. RTT aynı şehirde birkaç ms, kıtalar arası 100–200 ms, mobil ağda dalgalıdır. Önerideki 10–200 ms aralığı buradan geliyor.</p>
+    <h3>Güvenilirlik ve sıra</h3>
+    <p>Her bayta bir sıra numarası verilir. Alıcı ACK ile "şu bayta kadar aldım" der; kaybolan veriyi gönderici yeniden yollar. Kayıp, üç tekrarlı ACK ile (fast retransmit) ya da zaman aşımıyla (RTO) fark edilir; ikisi de en az yaklaşık bir RTT kaybettirir.</p>
+    <p>TCP uygulamaya baytları <b>her zaman gönderildiği sırayla</b> verir. Bir paket kaybolursa, arkasından gelen paketler alıcıya ulaşmış olsa bile uygulamaya verilmez; boşluk dolana kadar beklerler. Bu, ileride göreceğimiz TCP düzeyindeki baş-tıkanmasının kaynağı.</p>
+    <h3>Bayt akışı, mesaj değil</h3>
+    <p>Gönderici <code>write("merhaba")</code> ve <code>write("dünya")</code> yapsa, alıcı bunu tek okumada "merhabadünya" olarak ya da "merh" + "abadünya" olarak alabilir. TCP mesaj sınırlarını korumaz. Mesajı ayırmak uygulama protokolünün işidir: buna <b>çerçeveleme</b> denir.</p>
+    <h3>Tıkanıklık kontrolü</h3>
+    <p>Gönderici ağı boğmamak için yolda en fazla <b>tıkanıklık penceresi</b> (cwnd) kadar onaylanmamış veri tutar. Bağlantı yavaş başlar (slow start; ilk pencere tipik olarak 10 segment, yaklaşık 14 KB) ve kayıp görünce pencereyi küçültür. Sonuç: 6 ayrı TCP bağlantısı, tek bağlantıya göre 6 kat başlangıç penceresiyle başlar ve kayıpları birbirinden bağımsız atlatır. Bu yüzden karşılaştırmada HTTP/1.1'in bağlantı sayısını sabitliyoruz.</p>
+    <h3>Nagle ve TCP_NODELAY</h3>
+    <p>Nagle algoritması küçük yazmaları biriktirip daha az paket gönderir, ama gecikme ekler. Etkileşimli protokoller onu <code>TCP_NODELAY</code> ile kapatır. Go bunu varsayılan olarak yapar.</p>
+    <div class="why"><b>ABP için anlamı:</b> ABP'nin bütün görevleri tek bir TCP bağlantısını paylaşır: tek el sıkışma, tek tıkanıklık penceresi. Avantaj: bağlantı kurma bedeli bir kez ödenir. Dezavantaj: tek bir kayıp tüm görevleri bekletir.</div>
+  </div>
+  <div class="panel">
+    <h4>El sıkışma ve ilk veri</h4>
+    <div class="seq">
+      <div class="sq hd"><div><span>İstemci</span><span>Sunucu</span></div><div class="nt"></div></div>
+      <div class="sq"><div class="ar r tcp"><span>SYN</span></div><div class="nt">"Bağlanmak istiyorum", başlangıç sıra numarası.</div></div>
+      <div class="sq"><div class="ar l tcp"><span>SYN-ACK</span></div><div class="nt">Sunucu kabul eder.</div></div>
+      <div class="sq"><div class="ar r tcp"><span>ACK + ilk veri</span></div><div class="nt">1 RTT sonra veri yola çıkar.</div></div>
+      <div class="sq"><div class="ar r"><span>segment 1, 2, 3, 4</span></div><div class="nt">Pencere izin verdiği kadar veri, ACK beklemeden.</div></div>
+      <div class="sq"><div class="ar l"><span>ACK 1, ACK 1, ACK 1</span></div><div class="nt">2. segment kayboldu; 3 ve 4 geldi ama alıcı hâlâ "1'e kadar aldım" diyor.</div></div>
+      <div class="sq"><div class="ar r task"><span>segment 2 (yeniden)</span></div><div class="nt">Üç tekrarlı ACK, yeniden gönderimi tetikler.</div></div>
+      <div class="sq"><div class="ar l"><span>ACK 4</span></div><div class="nt">Boşluk doldu; 2, 3, 4 birlikte uygulamaya verilir. 3 ve 4 bu süre boyunca bekledi.</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec two" id="cerceveleme">
+  <div class="txt">
+    <h2>Çerçeveleme: bayt şeridinden mesaj çıkarmak</h2>
+    <p>TCP kesintisiz bir bayt şeridi verir. Alıcı "bir mesaj nerede bitiyor?" sorusunu cevaplayabilmeli. Üç klasik çözüm var:</p>
+    <ol>
+      <li><b>Ayraç</b>: mesajı özel bir dizi ile bitirmek. HTTP/1.1 başlıkları <code>\r\n\r\n</code> ile, SSE olayları boş satırla biter. Alıcı her baytı tarayıp ayracı aramak zorundadır; veride ayraç geçerse kaçış (escape) gerekir.</li>
+      <li><b>Uzunluk öneki</b>: önce "şu kadar bayt geliyor" yazılır, sonra veri. Alıcı sabit boyutlu başlığı okur, uzunluğu öğrenir, tam o kadar bayt okur. Tarama yok, kaçış yok. HTTP/2, gRPC ve ABP bunu kullanır.</li>
+      <li><b>Sabit boyut</b>: her mesaj aynı boyda. Basit ama esnek değil.</li>
+    </ol>
+    <p>ABP'nin okuyucu döngüsü tam olarak şudur:</p>
+<pre><code>döngü:
+  başlık = tam_oku(11)              // Go'da io.ReadFull
+  sürüm == 1 mi? uzunluk <= max_frame_size mi?
+  yük = tam_oku(başlık.uzunluk)
+  dağıt(başlık.akış_id, başlık.tip, yük)</code></pre>
+    <p>Uzunluğu <code>max_frame_size</code> ile sınırlamak güvenlik içindir: bozuk ya da kötü niyetli bir başlık bize 4 GB bellek ayırtamaz.</p>
+    <div class="why"><b>ABP için anlamı:</b> Çerçeve, ABP'nin en küçük birimi. Planınızdaki "frame codec" modülü (Ahmet) tam olarak bunu yapar: çerçeveyi bayta çevirir (encode) ve baytlardan geri çözer (decode).</div>
+  </div>
+  <div class="panel">
+    <h4>Aynı baytlar, iki bakış</h4>
+    <p class="small">TCP'nin gördüğü: ayrımı olmayan baytlar.</p>
+    <div class="tape" aria-label="Ayrımı olmayan baytlar"><span>01</span><span>04</span><span>00</span><span>00</span><span>00</span><span>00</span><span>01</span><span>00</span><span>00</span><span>00</span><span>09</span><span>95</span><span>01</span><span>0a</span><span>a3</span><span>4d</span><span>65</span><span>72</span><span>00</span><span>c0</span><span>01</span><span>05</span><span>00</span><span>00</span><span>…</span></div>
+    <p class="small">ABP okuyucusunun gördüğü: 11 baytlık başlık, sonra "Uzunluk" kadar yük, sonra bir sonraki başlık.</p>
+    <div class="tape"><span class="h">başlık 11 B · uzunluk 9</span><span class="p">yük 9 B</span><span class="h">başlık 11 B · uzunluk 16 384</span><span class="p">yük 16 384 B</span><span class="h">başlık 11 B · uzunluk 4</span><span class="p">yük 4 B</span></div>
+    <h4>Okuma kaç çağrı sürer?</h4>
+    <p class="small">TCP bir çerçeveyi parça parça teslim edebilir. <code>io.ReadFull</code> istenen bayt sayısı dolana kadar okumayı sürdürür; kodumuz parçalanmayla hiç uğraşmaz.</p>
+  </div>
+</section>
+
+<section class="sec two" id="kodlama">
+  <div class="txt">
+    <h2>Metin mi, ikili mi: aynı bilgi farklı sayıda bayt tutar</h2>
+    <p><b>Metin protokoller</b> (HTTP/1.1, JSON) insan tarafından okunur ve hata ayıklaması kolaydır. Ama sayılar ondalık metin olarak yazılır (<code>1048576</code> 7 bayt, ikili 32 bitlik sayı 4 bayt), alan adları her mesajda tekrarlanır (<code>"progress":</code>) ve ayrıştırmak için karakter karakter taramak gerekir.</p>
+    <p><b>İkili protokollerde</b> alanlar sabit konumda ve sabit boydadır; okumak neredeyse bir bellek kopyası kadar ucuzdur. Bedeli: okumak için araç gerekir (hex dökümü, Wireshark).</p>
+    <h3>Bayt sırası (endianness)</h3>
+    <p>Çok baytlı bir sayıyı hangi sırayla yazarız? <b>Big-endian</b>: en anlamlı bayt önce. 5 sayısı 4 baytta <code>00 00 00 05</code> olur. Ağ protokollerinde gelenek big-endian'dır ("network byte order"); ABP de öyle.</p>
+    <h3>Varint</h3>
+    <p>Küçük sayıları az baytla yazmanın yolu. Her bayt 7 bit veri taşır, en üst bit "devamı var" demektir: 5 → <code>05</code>, 300 → <code>ac 02</code>. Protobuf bunu kullanır.</p>
+    <h3>MessagePack</h3>
+    <p>"İkili JSON". Veri modeli JSON'la aynı (sayı, metin, dizi, map, null, bool), ama her değerin önünde tip ve uzunluk bildiren kısa bir etiket var. 0–127 arası tamsayı tek bayttır; 31 bayta kadar metin bir bayt etiket artı metindir. Ham ikili veri için ayrı bir tip (<code>bin</code>) vardır; JSON'da ikili veri base64'le yazılmak zorundadır ve yaklaşık %33 şişer.</p>
+    <p>ABP bir adım daha ileri gidiyor: yükleri <b>map yerine dizi</b> olarak kodluyor. Alanların sırası şemadan bilindiği için <code>"seq"</code>, <code>"progress"</code> gibi adlar telde hiç yer almıyor.</p>
+    <div class="why"><b>ABP için anlamı:</b> Önerideki "compact encoding" maddesi bu. Ama dikkat: ABP iki şeyi birden değiştiriyor (çerçeveleme ve kodlama). Kazancın hangisinden geldiğini ayırmak için kodlama ablasyon deneyi var (Deney 6).</div>
+  </div>
+  <div class="panel">
+    <h4>Kendin dene: aynı mesaj kaç bayt?</h4>
+    <label for="jin">JSON mesajı (düzenleyebilirsin)</label>
+    <textarea id="jin" spellcheck="false">{"seq":1,"progress":10,"partial":"merhaba","body_len":0}</textarea>
+    <div class="row" style="margin-top:8px"><button type="button" id="jreset">Örneğe dön</button></div>
+    <div id="jout" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="sec two" id="http1">
+  <div class="txt">
+    <h2>HTTP/1.1: bağlantı başına aynı anda tek istek</h2>
+    <p>HTTP/1.1 metin tabanlı bir istek/yanıt protokolüdür. İstemci bir istek yollar, sunucu bir yanıt döner. Başlıklar satır satır metindir ve boş satırla biter; gövdenin uzunluğu <code>Content-Length</code> ile ya da parça parça (chunked) bildirilir.</p>
+    <ul>
+      <li><b>Kalıcı bağlantı (keep-alive)</b>: aynı TCP bağlantısı ardışık isteklerde yeniden kullanılır. Ama aynı anda tek istek: yanıt bitmeden sonraki yanıt başlayamaz. Pipelining teoride var, pratikte kullanılmıyor, çünkü yanıtlar yine sırayla dönmek zorunda.</li>
+      <li><b>İstek düzeyinde baş-tıkanması</b>: uzun süren bir yanıt (1 MB dosya ya da 30 saniyelik bir LLM akışı) bağlantıyı kilitler; arkadaki kısa istek bekler.</li>
+      <li><b>Çare: daha çok bağlantı.</b> Tarayıcılar sunucu başına yaklaşık 6 bağlantı açar. Bizim ana HTTP/1.1 karşılaştırmamız da 6'lık havuz kullanır. 1000 eşzamanlı görevde 6 bağlantı, isteklerin havuz kuyruğunda beklemesi demektir.</li>
+      <li><b>Başlıklar her seferinde</b>: her istek ve yanıtta yüzlerce bayt metin başlık tekrar gönderilir.</li>
+    </ul>
+    <div class="why"><b>ABP için anlamı:</b> Önerideki motivasyonun (ii) maddesi tam olarak bu: istek/yanıt semantiği ve istek düzeyinde baş-tıkanması. Çoğullama bunu çözer.</div>
+  </div>
+  <div class="panel">
+    <h4>Bir ajan görevi HTTP/1.1 üstünde (JSON-RPC + SSE)</h4>
+<pre><code>POST /rpc HTTP/1.1
+Host: agent-b.local:9000
+Content-Type: application/json
+Accept: text/event-stream
+Content-Length: 96
+
+{"jsonrpc":"2.0","id":7,"method":"tasks/generate","params":{"prompt":"merhaba","max_tokens":50}}</code></pre>
+<pre><code>HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Transfer-Encoding: chunked
+
+data: {"jsonrpc":"2.0","id":7,"result":{"seq":1,"progress":2,"partial":"Mer"}}
+
+data: {"jsonrpc":"2.0","id":7,"result":{"seq":2,"progress":4,"partial":"haba"}}
+</code></pre>
+    <p class="small">Okunaklılık için chunk uzunluk satırları gösterilmedi. Her token için <code>data:</code>, <code>jsonrpc</code>, <code>id</code>, <code>result</code>, <code>seq</code>, <code>progress</code>, <code>partial</code> metinleri yeniden gönderiliyor.</p>
+  </div>
+</section>
+
+<section class="sec two" id="http2">
+  <div class="txt">
+    <h2>HTTP/2 çoğullamayı getirdi; ABP'nin en yakın akrabası o</h2>
+    <p>HTTP/2 (2015; güncel tanımı RFC 9113) HTTP'nin anlamını (metotlar, başlıklar, durum kodları) korur ama teldeki biçimi değiştirir: <b>ikili çerçeveler</b>.</p>
+    <ul>
+      <li><b>9 baytlık çerçeve başlığı</b>: Uzunluk (3 B), Tip (1 B), Bayraklar (1 B), Akış ID (4 B, en üst bit ayrılmış).</li>
+      <li><b>Akışlar</b>: her istek/yanıt bir akıştır. Tek TCP bağlantısında farklı akışların çerçeveleri karışık gider: <b>çoğullama</b>. İstemci tek numaralı akış açar.</li>
+      <li><b>Çerçeve tipleri</b>: DATA, HEADERS, PRIORITY, RST_STREAM, SETTINGS, PUSH_PROMISE, PING, GOAWAY, WINDOW_UPDATE, CONTINUATION.</li>
+      <li><b>HPACK</b>: başlık sıkıştırma. Tekrarlanan başlıklar birkaç bayta iner. Yine de her istek bir HEADERS çerçevesi ve HTTP semantiği taşır (<code>:method</code>, <code>:path</code>, <code>:status</code>, <code>content-type</code>…).</li>
+      <li><b>Akış kontrolü</b>: akış başına ve bağlantı başına pencere, WINDOW_UPDATE ile kredi iadesi. Varsayılan pencere 65 535 bayt.</li>
+      <li><b>Öncelik</b>: ilk sürümün ağaç tabanlı öncelik şeması pratikte terk edildi; RFC 9218 daha basit "aciliyet 0–7" modelini getirdi. Go'nun HTTP/2 sunucusu istemciden öncelik sinyali almaz, akışları adil (round-robin) paylaştırır.</li>
+      <li><b>Server push</b>: sunucu, istemcinin isteyeceğini tahmin ettiği yanıtları önceden yollar. Tarayıcılar bu özelliği kaldırdı; ajanların ihtiyacı olan "beklenmedik bildirim" ile aynı şey değil.</li>
+      <li><b>Kalan sorun</b>: TCP düzeyinde baş-tıkanması. HTTP/3, UDP üstündeki QUIC ile bunu çözer.</li>
+    </ul>
+    <div class="why"><b>ABP için anlamı:</b> ABP'nin çerçeve ve akış tasarımı HTTP/2'ye çok benziyor; bunu saklamayın, jüri "bu zaten HTTP/2 değil mi?" diye soracaktır. Farklar: HTTP semantiği yok (HEADERS ve HPACK yok), görev odaklı çerçeve tipleri var, öncelik protokolün parçası, yük MessagePack. ABP başlığı HTTP/2'ninkinden <b>2 bayt büyük</b> (11 ve 9): kazanç başlıktan değil, HTTP semantiğinin ve JSON'un yokluğundan gelmeli.</div>
+  </div>
+  <div class="panel">
+    <h4>İki çerçeve başlığı yan yana</h4>
+    <p class="small">HTTP/2 (9 bayt)</p>
+    <div class="bytes">
+      <span class="g gl"><code>00 00 54</code><small>Uzunluk · 3 B</small></span>
+      <span class="g gt"><code>00</code><small>Tip · 1 B</small></span>
+      <span class="g gf"><code>00</code><small>Bayrak · 1 B</small></span>
+      <span class="g gs"><code>00 00 00 01</code><small>Akış ID · 4 B</small></span>
+    </div>
+    <p class="small">ABP (11 bayt)</p>
+    <div class="bytes">
+      <span class="g gv"><code>01</code><small>Sürüm · 1 B</small></span>
+      <span class="g gt"><code>04</code><small>Tip · 1 B</small></span>
+      <span class="g gf"><code>00</code><small>Bayrak · 1 B</small></span>
+      <span class="g gs"><code>00 00 00 01</code><small>Akış ID · 4 B</small></span>
+      <span class="g gl"><code>00 00 00 09</code><small>Uzunluk · 4 B</small></span>
+    </div>
+    <p class="small">Fark: ABP'de bir sürüm baytı var ve uzunluk 4 bayt. Sürüm baytı ilk sırada olduğu için ileride gelecek her sürüm uyuşmazlığı hemen tanıyabilir.</p>
+    <h4>HTTP/2'de bir görevin teldeki şekli</h4>
+    <div class="tape"><span class="h">HEADERS · akış 1</span><span class="p">HPACK bloğu</span><span class="h">DATA · akış 1</span><span class="p">JSON gövde</span><span class="h">HEADERS · akış 1</span><span class="p">:status 200</span><span class="h">DATA · akış 1</span><span class="p">data: {…}</span><span>…</span></div>
+    <p class="small">ABP'de aynı görev: bir TASK_REQUEST ve ardından TASK_UPDATE'ler. Ayrı bir başlık bloğu yok.</p>
+  </div>
+</section>
+
+<section class="sec" id="hol">
+  <div class="txt">
+    <h2>Baş-tıkanmasının iki türü var ve çoğullama yalnızca birini çözer</h2>
+    <p><b>Baş-tıkanması</b> (head-of-line blocking, HoL): kuyruğun başındaki eleman takılınca arkadakilerin de beklemesi.</p>
+    <ol>
+      <li><b>İstek düzeyi</b>: HTTP/1.1'de bir bağlantıdaki yanıtlar sırayla gider; büyük yanıt küçükleri bekletir. Çoğullama (HTTP/2, ABP) bunu çözer.</li>
+      <li><b>TCP düzeyi</b>: TCP bayt sırasını korur. Bir paket kaybolursa, o paketten sonraki <b>bütün</b> baytlar, hangi akışa ait olurlarsa olsunlar, yeniden gönderim gelene kadar bekler. Çoğullama bunu çözmez; QUIC her akışı ayrı sıraladığı için çözer.</li>
+    </ol>
+    <p>Aşağıdaki modelde dört görev aynı anda başlıyor: büyük bir dosya (A, 6 çerçeve) ve üç kısa yanıt (B, C, D, birer çerçeve). Kablo her adımda bir çerçeve taşıyor. Senaryoları değiştirip görevlerin ne zaman teslim edildiğine bakın.</p>
+  </div>
+  <div class="panel">
+    <div class="segs" role="group" aria-label="Senaryo">
+      <button type="button" data-k="h1" aria-pressed="false">HTTP/1.1, tek bağlantı</button>
+      <button type="button" data-k="mux" aria-pressed="true">Çoğullama (HTTP/2, ABP)</button>
+      <button type="button" data-k="loss" aria-pressed="false">Çoğullama + 1 paket kaybı</button>
+      <button type="button" data-k="quic" aria-pressed="false">Aynı kayıp, QUIC</button>
+    </div>
+    <div class="hol" id="holgrid"></div>
+    <p id="holtxt" style="margin:14px 0 4px" aria-live="polite"></p>
+    <p class="small">Çubuk: görevin başlangıcından verinin alıcıya ulaşmasına kadar. Taralı kısım: veri gelmiş ama TCP sırayı korumak için uygulamaya vermiyor. ✕ kaybolan paket, ↻ yeniden gönderim. Sağdaki sayı, görevin uygulamaya teslim edildiği adım.</p>
+  </div>
+  <div class="why txt"><b>ABP için anlamı:</b> Önerideki dürüstlük notu bu: ABP tek TCP bağlantısında çoğulladığı için kayıplı ağda TCP düzeyinde baş-tıkanması yaşar, tıpkı HTTP/2 gibi. Deney 3 ve 5'te bunu ölçüp raporluyoruz. %5 kayıpta HTTP/1.1'in 6 ayrı bağlantısının bazı ölçümlerde kazanması beklenen ve rapor edilecek bir sonuç.</div>
+</section>
+
+<section class="sec two" id="akis">
+  <div class="txt">
+    <h2>Akış ve sunucu bildirimi: HTTP bunu sonradan ekledi</h2>
+    <p>LLM'ler cevabı token token üretir; bekleyen taraf ilk token'ı mümkün olduğunca erken görmek ister. Bu süreye <b>TTFB</b> (time to first byte) diyoruz.</p>
+    <ul>
+      <li><b>HTTP/1.1</b>'de yanıt gövdesi chunked olarak parça parça gönderilebilir; <b>HTTP/2</b>'de her parça bir DATA çerçevesidir.</li>
+      <li><b>Server-Sent Events (SSE)</b> bunun üstüne kurulu bir metin biçimidir: <code>Content-Type: text/event-stream</code>, her olay <code>data: …</code> satırı ve bir boş satır. Tek yönlüdür (sunucudan istemciye) ve metindir; ham ikili veri taşıyamaz.</li>
+      <li><b>JSON-RPC 2.0</b>: hafif bir uzak çağrı biçimi. İstek <code>{"jsonrpc":"2.0","id":7,"method":…,"params":…}</code>, yanıt <code>{"jsonrpc":"2.0","id":7,"result":…}</code> ya da <code>"error"</code>.</li>
+      <li><b>Sunucunun kendiliğinden konuşması</b>: HTTP'de istemci sorar, sunucu cevaplar. Sunucunun kendi başına mesaj gönderebilmesi için istemci uzun ömürlü bir SSE aboneliği açık tutar (<code>GET /events</code>) ya da sunucu bir webhook'u çağırır.</li>
+      <li><b>WebSocket</b>: HTTP üzerinden başlayıp tam çift yönlü, mesaj çerçeveli bir kanala geçer. Çoğullama, akış başına akış kontrolü ve görev kavramı yoktur; projemizde karşılaştırma tabanı değil.</li>
+    </ul>
+    <div class="why"><b>ABP için anlamı:</b> ABP'de akış ve çift yönlülük sonradan eklenmiş değil, temel özellik. Ara sonuç bir TASK_UPDATE çerçevesidir; sunucu bildirimi de yeni bir akış açan bir TASK_UPDATE'tir (push akışı).</div>
+  </div>
+  <div class="panel">
+    <h4>Aynı iş, iki dünyada</h4>
+    <div class="tw"><table>
+      <thead><tr><th>İhtiyaç</th><th>HTTP dünyası</th><th>ABP</th></tr></thead>
+      <tbody>
+        <tr><td>Görev başlat</td><td><code>POST /rpc</code> + JSON-RPC</td><td>TASK_REQUEST</td></tr>
+        <tr><td>Ara sonuç akıt</td><td>SSE <code>data:</code> olayları</td><td>TASK_UPDATE</td></tr>
+        <tr><td>Büyük ikili sonuç</td><td>base64 JSON içinde</td><td>DATA gövdesi, ham bayt</td></tr>
+        <tr><td>Bitir</td><td>yanıtı kapat</td><td>END_STREAM bayrağı</td></tr>
+        <tr><td>Vazgeç</td><td>bağlantıyı kapat ya da RST_STREAM</td><td>CANCEL veya RST_STREAM</td></tr>
+        <tr><td>Bildirim</td><td><code>GET /events</code> aboneliği, webhook</td><td>push akışı</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="sec two" id="ajanlar">
+  <div class="txt">
+    <h2>Bugünkü ajan protokolleri HTTP + JSON + SSE üzerine kurulu</h2>
+    <p><b>Ajan</b>: bir LLM'in araçları kullanarak çok adımlı görevleri kendi yürüttüğü program. Ajanlar birbirine görev devreder, uzun süren işler çalıştırır, ara sonuç akıtır ve birbirine bildirim gönderir.</p>
+    <ul>
+      <li><b>MCP</b> (Model Context Protocol, Anthropic, 2024): bir LLM uygulamasını araç ve veri sunan sunuculara bağlar (tools, resources, prompts). Mesajlar JSON-RPC 2.0. Taşıma: yerelde stdio, uzakta "Streamable HTTP" (HTTP POST ve gerektiğinde SSE akışı).</li>
+      <li><b>A2A</b> (Agent2Agent, Google 2025, şimdi Linux Foundation bünyesinde): ajanların birbirini keşfetmesi (<b>Agent Card</b>: ajanın kim olduğunu ve neler yapabildiğini anlatan JSON), görev yaşam döngüsü, SSE ile akış, webhook ile push bildirimleri. Ana bağlaması HTTP üstünde JSON-RPC 2.0.</li>
+    </ul>
+    <p>Ortak nokta: insan odaklı web için tasarlanmış HTTP'yi, JSON'u ve SSE'yi yeniden kullanıyorlar. Önerimizin iddiası şu: bu, makineden makineye ajan trafiği için gereğinden ağır; özellikle çok sayıda eşzamanlı görev, küçük mesajlar ve yüksek RTT'li mobil bağlantılarda.</p>
+    <div class="why"><b>ABP için anlamı:</b> Motivasyon bölümünü anlatırken bu iki protokolü örnek gösterin. Ama "HTTP kötü" demeyin; "HTTP bu iş için tasarlanmadı, biz bu iş için tasarlanmış bir protokolün ne kazandıracağını ölçüyoruz" deyin.</div>
+  </div>
+  <div class="panel">
+    <h4>Ajan kavramlarının ABP'deki karşılığı</h4>
+    <table class="stack">
+      <thead><tr><th>Ajan kavramı</th><th>MCP / A2A'da</th><th>ABP'de</th></tr></thead>
+      <tbody>
+        <tr><td>Tanışma, yetenekler</td><td>initialize, Agent Card</td><td>HELLO + CAPABILITIES</td></tr>
+        <tr><td>Görev gönder</td><td>JSON-RPC metodu</td><td>TASK_REQUEST (skill, priority, params)</td></tr>
+        <tr><td>İlerleme, ara sonuç</td><td>SSE olayları</td><td>TASK_UPDATE (seq, progress, partial)</td></tr>
+        <tr><td>Görevi iptal et</td><td>cancel metodu</td><td>CANCEL</td></tr>
+        <tr><td>Bildirim</td><td>SSE akışı, webhook</td><td>push akışı (related_stream)</td></tr>
+        <tr><td>Canlılık</td><td>yok ya da ayrı ping</td><td>PING / ACK</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec two" id="akis-kontrolu">
+  <div class="txt">
+    <h2>Akış kontrolü: alıcı, göndericiye kredi verir</h2>
+    <p><b>Sorun:</b> hızlı gönderici, yavaş alıcı. Alıcının tamponları sınırsız büyürse bellek biter. Tek bağlantıda birçok akış varken daha kötüsü olur: bir görevin tüketicisi yavaşsa onun verisi tamponları doldurur ve diğer görevleri de tıkar.</p>
+    <p><b>Çözüm: kredi temelli pencere.</b> Alıcı "bana en fazla N bayt gönderebilirsin" der. Gönderici her gönderimde krediden düşer; kredi bittiğinde o akış bekler. Alıcı veriyi uygulamaya verdikçe <code>WINDOW_UPDATE(+k)</code> ile kredi iade eder.</p>
+    <ul>
+      <li><b>İki seviye</b>: akış penceresi (her görev için) ve bağlantı penceresi (hepsinin toplamı). Gönderebilmek için ikisinde de yer olmalı.</li>
+      <li><b>TCP'nin penceresi neden yetmiyor?</b> TCP penceresi bağlantının tamamı için tektir; akışları ayırt edemez.</li>
+      <li><b>Pencere hız tavanı koyar</b>: en fazla pencere / RTT. 64 KB pencere ve 200 ms RTT ile tek bir akış saniyede yaklaşık 320 KB gidebilir. Bu yüzden ölçümlerde pencereleri büyütüp HTTP/2 ile eşitliyoruz (akış başına 1 MiB, bağlantı başına 3 MiB).</li>
+      <li><b>Tuzaklar</b>: kilitlenme ve kredi sızıntısı. İptal edilmiş bir akışa gelen veri de pencereden düşülüp hemen iade edilmeli; yoksa her iptal biraz kredi "kaybeder" ve bir süre sonra bütün bağlantı donar. HTTP/2 uygulamalarında bilinen bir hata türü.</li>
+    </ul>
+    <div class="why"><b>ABP için anlamı:</b> Önerideki "per-stream credit windows" maddesi. Sultan'ın modülü; planda en çok test edilen kısım (iptal fırtınası testi: 1000 akış aç, veri akarken hepsini iptal et, sonra 10 MB'lık yeni bir transferin bitebildiğini doğrula).</div>
+  </div>
+  <div class="panel">
+    <h4>64 KB pencere, 16 KB çerçeveler, yavaş bir alıcı</h4>
+    <div class="seq">
+      <div class="sq hd"><div><span>Ajan A (alıcı)</span><span>Ajan B (gönderici)</span></div><div class="nt">Göndericinin kalan kredisi</div></div>
+      <div class="sq"><div class="ar l task"><span>DATA 16 KB</span></div><div class="nt">64 → 48 KB</div></div>
+      <div class="sq"><div class="ar l task"><span>DATA 16 KB</span></div><div class="nt">48 → 32 KB</div></div>
+      <div class="sq"><div class="ar l task"><span>DATA 16 KB</span></div><div class="nt">32 → 16 KB</div></div>
+      <div class="sq"><div class="ar l task"><span>DATA 16 KB</span></div><div class="nt">16 → 0 KB. Bu akış park edilir; diğer akışlar göndermeye devam eder.</div></div>
+      <div class="sq"><div class="ar r"><span>WINDOW_UPDATE +32 KB</span></div><div class="nt">A'nın uygulaması 32 KB okudu (yarım pencere), kredi iade edildi. 0 → 32 KB</div></div>
+      <div class="sq"><div class="ar l task"><span>DATA 16 KB</span></div><div class="nt">32 → 16 KB, akış sürüyor.</div></div>
+    </div>
+    <p class="small" style="margin-top:12px">WINDOW_UPDATE'ler toplu gönderilir: tüketilen bayt yarım pencereyi geçince bir tane. Her çerçeveye bir onay göndermek gereksiz trafik olurdu.</p>
+  </div>
+</section>
+
+<section class="sec two" id="zamanlama">
+  <div class="txt">
+    <h2>Zamanlama: tek kablo varken sırayı kim belirler?</h2>
+    <p>Tek bağlantının tek bir yazma ağzı var. Her an hangi akışın çerçevesinin gideceğine <b>zamanlayıcı</b> (scheduler) karar verir.</p>
+    <ul>
+      <li><b>FIFO</b>: geliş sırasıyla. Basit, ama 1 MB'lık dosyanın 64 parçası kuyruğa girdiyse acil mesaj hepsinin arkasında bekler.</li>
+      <li><b>Katı öncelik</b>: her zaman en yüksek öncelikli bekleyen gönderilir. Risk: <b>açlık</b> (starvation), yani düşük önceliğin hiç sıra alamaması.</li>
+      <li><b>Round-robin ve DRR</b>: aynı seviyedeki akışlar sırayla gönderir. Deficit Round Robin bunu çerçeve sayısıyla değil <b>baytla</b> adil yapar: her akışa her turda 16 KB'lık kota. Yoksa 16 KB'lık parçalar gönderen bir akış, 64 baytlık güncellemeler gönderen bir akışın payını yer.</li>
+      <li><b>Büyük mesajı bölmek şart</b>: bölünmemiş 1 MB'lık bir yazma tamamlanana kadar kimse araya giremez. 16 KB'lık parçalara bölünürse acil bir çerçeve en fazla bir parçanın arkasında bekler; 20 Mbit/s'lik bir hatta bu yaklaşık 6,5 ms.</li>
+    </ul>
+    <h3>Zamanlayıcının altındaki gizli kuyruklar</h3>
+    <p>Bir çerçeve işletim sisteminin soket tamponuna verildikten sonra geri alınamaz ve sırası değiştirilemez. Linux bu tamponu birkaç MB'a kadar büyütebilir; o zaman zamanlayıcının seçtiği her şey çoktan tampona dökülmüş olur ve öncelik etkisi kaybolur. Plandaki çözüm: <code>TCP_NOTSENT_LOWAT</code> ile çekirdekte bekleyen gönderilmemiş veriyi yaklaşık 32 KB ile sınırlamak ve her <code>Write</code> çağrısında yalnızca tek çerçeve yazmak.</p>
+    <div class="why"><b>ABP için anlamı:</b> Önerideki "priority scheduler" ve "urgent control messages can interleave" cümleleri bu bölümün tamamına dayanıyor. Deney 5 (HoL ve öncelik), LOWAT açık ve kapalı çalıştırılarak bu etkiyi gösterecek.</div>
+  </div>
+  <div class="panel">
+    <h4>Kim önce gider? Basit bir örnek</h4>
+    <p class="small">Kuyrukta 3 parça düşük öncelikli DATA (akış 3) ve sonradan gelen 1 acil güncelleme (akış 1) var.</p>
+    <p style="margin:10px 0 4px"><b>FIFO</b></p>
+    <div class="tape"><span class="d">3 · DATA</span><span class="d">3 · DATA</span><span class="d">3 · DATA</span><span class="u">1 · UPDATE</span></div>
+    <p style="margin:10px 0 4px"><b>Öncelikli zamanlayıcı</b></p>
+    <div class="tape"><span class="d">3 · DATA</span><span class="u">1 · UPDATE</span><span class="d">3 · DATA</span><span class="d">3 · DATA</span></div>
+    <p class="small">İlk parça zaten yazılmaya başlamıştı; acil çerçeve ondan hemen sonra giriyor. Bu, "en fazla bir parça bekler" kuralının görüntüsü.</p>
+    <p style="margin:10px 0 4px"><b>Öncelikli ama çekirdek tamponu büyük</b></p>
+    <div class="tape"><span class="d">3 · DATA</span><span class="d">3 · DATA</span><span class="d">3 · DATA</span><span class="u">1 · UPDATE</span></div>
+    <p class="small">Zamanlayıcı doğru karar verdi ama üç parça çoktan çekirdeğe dökülmüştü. Sonuç FIFO ile aynı. LOWAT bunu önler.</p>
+  </div>
+</section>
+
+<section class="sec two" id="olcum">
+  <div class="txt">
+    <h2>Ölçüm: ortalama yalan söyler, yüzdelikler söylemez</h2>
+    <ul>
+      <li><b>Throughput (iş hacmi)</b>: saniyede tamamlanan görev (msg/s) ve saniyede taşınan veri (MB/s).</li>
+      <li><b>Latency (gecikme)</b>: görevin başlangıcından son çerçevesine kadar geçen süre. Ortalama yanıltıcıdır, çünkü birkaç çok yavaş istek ya gizlenir ya da tabloyu bozar. <b>Yüzdelik</b> kullanırız: p50 (medyan), p95, p99. "p99 = 80 ms" isteklerin %99'unun 80 ms'den kısa sürdüğü demektir. Yavaş %1'e <b>kuyruk gecikmesi</b> (tail latency) denir.</li>
+      <li><b>TTFB</b>: görev başlangıcından ilk TASK_UPDATE'e ya da ilk SSE olayına kadar geçen süre.</li>
+      <li><b>Ek yük (overhead)</b>: mesaj başına teldeki bayt ve teldeki bayt / faydalı yük oranı.</li>
+      <li><b>BDP</b> (bandwidth-delay product) = bant genişliği × RTT: yolda aynı anda duran veri miktarı. 20 Mbit/s × 50 ms = 125 KB.</li>
+      <li><b>tc-netem</b>: Linux'ta bir ağ arayüzüne yapay gecikme, kayıp ve hız sınırı ekleyen araç. macOS'ta yok; Docker ya da Linux VM gerekir.</li>
+      <li><b>Kapalı ve açık döngü yük</b>: N işçinin her biri bir sonraki isteği öncekinin cevabından sonra gönderirse (kapalı döngü), sistem yavaşladığında yük de azalır ve gecikme olduğundan iyi görünür. Sabit hızla gönderen yük (açık döngü) bunu önler.</li>
+      <li><b>Tekrar</b>: her yapılandırma en az 5 kez; medyan ve hata çubukları. Bir p99 değeri için en az 1000 örnek.</li>
+    </ul>
+<pre class="cp"><code># her iki uçta 25 ms gecikme ve %1 kayıp → 50 ms RTT
+tc qdisc replace dev eth0 root netem delay 25ms loss 1% limit 100000</code></pre>
+    <div class="why"><b>ABP için anlamı:</b> Rüya'nın modülü. Sunumda bir grafik gösterdiğinizde ilk soru "bu ortalama mı, p99 mu, kaç tekrar?" olacaktır.</div>
+  </div>
+  <div class="panel">
+    <h4>800 isteklik örnek bir gecikme dağılımı</h4>
+    <p class="small">Örnek veri, gerçek ölçüm değil. Çoğu istek 15–25 ms arasında; küçük bir kısmı çok daha yavaş.</p>
+    <div class="pcf"><svg id="pc" role="img" aria-label="Gecikme histogramı; p50, ortalama, p95 ve p99 çizgileri işaretli. Ortalama medyana yakın görünse de p99 onun birkaç katı."></svg></div>
+    <div class="kpis" id="pk"></div>
+    <p class="small" style="margin-top:10px">Ortalama ile p50 birbirine yakın, ama p99 onların birkaç katı. Önerinizdeki "p50/p95/p99" ifadesi bu yüzden var.</p>
+  </div>
+</section>
+
+</main>
+
+<section class="band part">
+  <div class="wrap">
+    <h2>Projemiz: ABP</h2>
+    <p>ABP, ajanlar arasında bugün HTTP + JSON + SSE ile taşınan görev trafiğini tek bir kalıcı TCP bağlantısında, ikili çerçevelerle, görev kavramını bilen bir protokolle taşıyor; sonra bunun HTTP/1.1 ve HTTP/2'ye göre neyi kazandırıp neyi kaybettirdiğini ölçüyor.</p>
+  </div>
+</section>
+
+<main>
+
+<section class="sec two" id="yerine">
+  <div class="txt">
+    <h2>Neyin yerine ne koyuyoruz</h2>
+    <p>Yığının altı aynı kalıyor: IP, TCP, isteğe bağlı TLS. Ajan mantığı da aynı kalıyor; planda görev kodu (<code>agents/skills</code>) hem ABP sunucusu hem HTTP sunucusu tarafından ortak kullanılıyor. Değişen, aradaki her şey.</p>
+    <p>Sunumda bu bölümü tek slayt olarak anlatabilirsiniz: solda bugünkü yığın, sağda ABP, kırmızılar değişen katmanlar.</p>
+  </div>
+  <div class="panel">
+    <div class="stk">
+      <div class="hd">Bugün (A2A / MCP tarzı)</div><div class="op" aria-hidden="true"></div><div class="hd">ABP ile</div>
+      <div>Ajan mantığı (LLM, araçlar)</div><div class="op" aria-label="aynı">=</div><div>Ajan mantığı (aynı kod)</div>
+      <div>JSON-RPC 2.0: method, id, params</div><div class="op ch" aria-label="yerine">→</div><div class="nw">ABP çerçeve tipleri: TASK_REQUEST, TASK_UPDATE, CANCEL…</div>
+      <div>JSON metin kodlaması</div><div class="op ch" aria-label="yerine">→</div><div class="nw">MessagePack, dizi olarak</div>
+      <div>SSE olay akışı</div><div class="op ch" aria-label="yerine">→</div><div class="nw">TASK_UPDATE akışı, push akışı</div>
+      <div>HTTP/1.1 (6 bağlantı) veya HTTP/2 (HEADERS + HPACK, DATA)</div><div class="op ch" aria-label="yerine">→</div><div class="nw">ABP çerçeveleme: 11 B başlık, çoğullama, zamanlayıcı, kredi</div>
+      <div>TLS (isteğe bağlı)</div><div class="op" aria-label="aynı">=</div><div>TLS (isteğe bağlı, aynı ayarla)</div>
+      <div>TCP</div><div class="op" aria-label="aynı">=</div><div>TCP: tek kalıcı bağlantı, NODELAY, NOTSENT_LOWAT</div>
+    </div>
+  </div>
+  <div class="full tw">
+    <table class="stack">
+      <thead><tr><th>Bugün (HTTP dünyası)</th><th>ABP'de yerine geçen</th><th>Nasıl</th><th>Beklenen etki</th></tr></thead>
+      <tbody>
+        <tr><td>HTTP/1.1 metin başlıkları; HTTP/2'de HEADERS çerçevesi + HPACK</td><td>11 baytlık sabit ikili başlık</td><td>Sürüm, Tip, Bayrak, Akış ID, Uzunluk; big-endian. İstek başına ayrı başlık bloğu yok.</td><td>Mesaj başına daha az bayt, ucuz ayrıştırma</td></tr>
+        <tr><td>JSON gövde, alan adları her mesajda</td><td>MessagePack, dizi olarak</td><td>Alan sırası şemada; adlar telde yok. İkili veri base64'süz.</td><td>Küçük mesajlarda bayt ve CPU kazancı</td></tr>
+        <tr><td>Görev başına istek; HTTP/1.1'de 6 bağlantılı havuz</td><td>Tek kalıcı TCP bağlantısı, görev başına bir akış</td><td>Akış ID ile çoğullama. İstemci tek, sunucu çift numaralı akış açar.</td><td>Tek el sıkışma; istek düzeyinde HoL yok</td></tr>
+        <tr><td>Genel amaçlı istek/yanıt (method, path, status)</td><td>Görev odaklı çerçeve tipleri</td><td>TASK_REQUEST açar, TASK_UPDATE ara sonuç taşır, DATA gövde taşır, END_STREAM kapatır.</td><td>Protokol görevi, ilerlemeyi ve önceliği tanır</td></tr>
+        <tr><td>Agent Card / initialize: ayrı bir HTTP çağrısı</td><td>HELLO + CAPABILITIES</td><td>Bağlantının ilk çerçeveleri. İstemci HELLO'dan hemen sonra görev gönderebilir.</td><td>Keşif için ek gidiş-dönüş yok</td></tr>
+        <tr><td>SSE ile ara sonuç</td><td>TASK_UPDATE</td><td>seq, progress, partial; her güncelleme tek çerçeve.</td><td>Token başına daha az bayt</td></tr>
+        <tr><td>Bildirim için açık tutulan <code>GET /events</code> ya da webhook</td><td>Push akışı</td><td>Sunucu, TASK_UPDATE ile yeni (çift ID'li) bir akış açar; related_stream ile ilgili göreve bağlar.</td><td>Ek bağlantı yok, tam çift yön</td></tr>
+        <tr><td>İptal: bağlantıyı kapat (h1), RST_STREAM (h2), cancel çağrısı</td><td>CANCEL ve RST_STREAM</td><td>CANCEL kibar bir "dur": son bir güncelleme gelebilir. RST_STREAM anında keser ve hata kodu taşır.</td><td>Bağlantı yaşar, kredi sızmaz</td></tr>
+        <tr><td>Öncelik yok (h1) ya da yok sayılıyor (Go h2 adil paylaştırır)</td><td>Görev başına öncelik 0–7 + zamanlayıcı</td><td>Kontrol çerçeveleri önce; seviyeler katı; seviye içinde bayt adil DRR; açlık koruması.</td><td>Toplu transfer sürerken acil mesajın gecikmesi düşük</td></tr>
+        <tr><td>Büyük gövde tek parça (Go h2 varsayılanı 1 MiB'a kadar çerçeve; karşılaştırmada 16 KiB'a sabitliyoruz)</td><td>Baş çerçeve + 16 KB'lık DATA parçaları</td><td>8 KiB üstü yük ham gövdeye gider; zamanlayıcı parçaların arasına başka akışları sokar.</td><td>Acil çerçeve en fazla bir parça bekler</td></tr>
+        <tr><td>TCP'nin bağlantı genelindeki tek penceresi</td><td>Akış başına ve bağlantı başına kredi</td><td>TASK_UPDATE ve DATA kredi harcar; WINDOW_UPDATE iade eder.</td><td>Yavaş bir görev diğerlerini tıkamaz</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec" id="cerceve">
+  <div class="txt">
+    <h2>Çerçeve anatomisi: bir çerçeveyi kendin kur</h2>
+    <p>Her ABP çerçevesi 11 baytlık başlık ve "Uzunluk" kadar yükten oluşur. Tip, akış ve bayrakları değiştirip baytların nasıl değiştiğine bakın. Yük alanlarının nasıl kodlandığı aşağıda tek tek yazıyor.</p>
+  </div>
+  <div class="panel">
+    <div class="cols2">
+      <div>
+        <div class="flds">
+          <label for="fb-type">Çerçeve tipi</label><select id="fb-type"></select>
+          <label for="fb-sid">Akış ID</label><input id="fb-sid" type="number" inputmode="numeric" min="0" value="1">
+          <span>Bayraklar</span><div class="row"><label><input type="checkbox" id="fb-end">END_STREAM (0x01)</label><label><input type="checkbox" id="fb-ack">ACK (0x02)</label></div>
+        </div>
+        <div class="flds" id="fb-fields"></div>
+      </div>
+      <div>
+        <h4 style="margin-top:12px">Notlar</h4>
+        <ul id="fb-note" aria-live="polite"></ul>
+        <p class="small">Başlık alanları: <b>Sürüm</b> şimdilik hep 0x01; uyuşmazlıkta UNSUPPORTED_VERSION hatası. <b>Akış ID</b>'nin en üst biti ayrılmış (31 bit). <b>Uzunluk</b>, alıcının <code>max_frame_size</code> değerini (varsayılan 16 384) aşarsa FRAME_SIZE hatası.</p>
+      </div>
+    </div>
+    <div class="bytes" id="fb-bytes"></div>
+    <p id="fb-total" style="font-weight:600"></p>
+    <h4>Yükün baytları</h4>
+    <div class="dump" id="fb-dec"></div>
+  </div>
+</section>
+
+<section class="sec" id="tipler">
+  <div class="txt">
+    <h2>On bir çerçeve tipi: üçü görev taşır, gerisi bağlantıyı yönetir</h2>
+    <p>Kural: yalnızca CAPABILITIES, TASK_REQUEST ve TASK_UPDATE "codec" ile (MessagePack ya da JSON) kodlanır. Diğer bütün çerçevelerin sabit ikili düzeni vardır, çünkü bazıları karşı tarafın hangi codec'i kullandığı bilinmeden önce gönderilebilir (ör. sürüm uyuşmazlığı hatası).</p>
+  </div>
+  <div class="tw">
+    <table class="stack">
+      <thead><tr><th>Kod</th><th>Tip</th><th>Akış</th><th>Yük</th><th>Kredi</th><th>Ne işe yarar</th></tr></thead>
+      <tbody>
+        <tr><td><code>0x01</code></td><td>HELLO</td><td>0</td><td>Sabit düzen: codec, max_frame_size, pencereler, max_streams, agent_id</td><td>hayır</td><td>Tanışma ve ayarlar. Sunucunun HELLO'su ACK bayrağı taşır.</td></tr>
+        <tr><td><code>0x02</code></td><td>CAPABILITIES</td><td>0</td><td>Codec: <code>{skills: [{name, desc, params_schema?}]}</code></td><td>hayır</td><td>Yetenek keşfi: "şunları yapabilirim".</td></tr>
+        <tr><td><code>0x03</code></td><td>TASK_REQUEST</td><td>yeni ID</td><td>Codec: <code>[skill, priority, params, body_len, deadline_ms?]</code></td><td>hayır</td><td>Görev akışını açar. Sınırı max_streams koyar.</td></tr>
+        <tr><td><code>0x04</code></td><td>TASK_UPDATE</td><td>görev akışı ya da yeni ID</td><td>Codec: <code>[seq, progress, partial, body_len, related_stream?]</code></td><td>evet</td><td>Ara ya da son sonuç. Yeni bir akışta ilk çerçeveyse push akışı açar.</td></tr>
+        <tr><td><code>0x05</code></td><td>DATA</td><td>gövde bekleyen akış</td><td>Ham bayt</td><td>evet</td><td>Baş çerçevenin duyurduğu gövdenin parçaları.</td></tr>
+        <tr><td><code>0x06</code></td><td>CANCEL</td><td>akış</td><td>İsteğe bağlı UTF-8 neden</td><td>hayır</td><td>Uygulama düzeyinde "lütfen dur".</td></tr>
+        <tr><td><code>0x07</code></td><td>RST_STREAM</td><td>akış</td><td>u32 hata kodu</td><td>hayır</td><td>Akışı anında keser; ardından çerçeve gelmez.</td></tr>
+        <tr><td><code>0x08</code></td><td>PING</td><td>0</td><td>8 opak bayt</td><td>hayır</td><td>Canlılık ve RTT ölçümü; cevap ACK bayrağıyla aynı baytları döner.</td></tr>
+        <tr><td><code>0x09</code></td><td>WINDOW_UPDATE</td><td>0 ya da akış</td><td>u32 artış</td><td>hayır</td><td>Kredi iadesi.</td></tr>
+        <tr><td><code>0x0A</code></td><td>ERROR</td><td>0 ya da akış</td><td>u32 kod + isteğe bağlı mesaj</td><td>hayır</td><td>Protokol hatası; bağlantı düzeyindeyse kapatılır.</td></tr>
+        <tr><td><code>0x0B</code></td><td>GOAWAY (ek)</td><td>0</td><td>u32 son akış ID, u32 kod</td><td>hayır</td><td>Bağlantıyı düzgünce kapatır. Planda "stretch" hedef.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small txt">Bayraklar: <code>0x01</code> END_STREAM, <code>0x02</code> ACK; diğer bitler ayrılmış. Hata kodları: NO_ERROR, PROTOCOL, FLOW_CONTROL, FRAME_SIZE, STREAM_CLOSED, REFUSED_STREAM, CANCELLED, UNKNOWN_SKILL, INTERNAL, UNSUPPORTED_VERSION, UNSUPPORTED_CODEC. Planda sayısal değerleri henüz sabitlenmedi; yukarıdaki çerçeve kurucusu bunları bu sırayla 0'dan numaralandırıyor. Spec v1'de kesinleştirin.</p>
+</section>
+
+<section class="sec two" id="yasam">
+  <div class="txt">
+    <h2>Bağlantının yaşamı: el sıkışma ek gidiş-dönüş eklemiyor</h2>
+    <ol>
+      <li>İstemci TCP bağlantısını açar (TLS isteğe bağlı).</li>
+      <li>İstemci HELLO gönderir ve hemen ardından, sunucunun cevabını beklemeden, görev gönderebilir (<b>pipelining</b>).</li>
+      <li>Sunucu HELLO+ACK ve ardından CAPABILITIES gönderir.</li>
+      <li>İki taraf da görev ya da push akışı açabilir. Her mesaj bir baş çerçeve ve isteğe bağlı bir gövdedir.</li>
+      <li>CANCEL veya RST_STREAM ile akış kesilebilir; boşta PING gönderilebilir.</li>
+      <li>Kapanış: (ek olarak) GOAWAY, sonra bağlantıyı kapat.</li>
+    </ol>
+    <h3>HELLO'nun kuralları neden böyle?</h3>
+    <ul>
+      <li><b>Codec beyan edilir, pazarlık edilmez.</b> Her taraf kendi gönderdiği yükleri beyan ettiği codec'le kodlar; her uygulama ikisini de çözebilir. Böylece HELLO'dan hemen sonra gelen bir görev isteği hiçbir zaman belirsiz kalmaz.</li>
+      <li><b>Varsayılanlar</b> karşı tarafın HELLO'su gelene kadar geçerli: çerçeve 16 384 B, pencereler 65 536 B, en fazla 100 akış.</li>
+      <li><b>HELLO varsayılanları yalnızca büyütebilir.</b> Böylece varsayılanlarla gönderilmiş her şey, gerçek değerler geldiğinde de geçerli kalır.</li>
+      <li><b>Pencere ≥ 2 × max_frame_size.</b> Baş çerçeve bölünemez; bu kural, tam boy bir baş çerçevenin her zaman eninde sonunda sığmasını garanti eder.</li>
+    </ul>
+    <h3>Akış durumları</h3>
+    <div class="states"><span>boşta</span><i>→</i><span>açık</span><i>→ bir taraf END_STREAM →</i><span>yarı kapalı</span><i>→ iki taraf END_STREAM ya da RST_STREAM →</i><span>kapalı</span></div>
+    <p class="small" style="margin-top:10px">Push akışı açıldığı anda yarı kapalıdır, çünkü alıcı ona hiçbir şey göndermez. max_streams sınırını aşan akış RST_STREAM(REFUSED_STREAM) alır ve istemci tekrar dener.</p>
+    <div class="why"><b>ABP için anlamı:</b> Kurulum maliyeti HTTP/2 ile aynı: TCP için 1 RTT, sonra ilk görev hemen yola çıkar. Burada HTTP/2'yi yenmeyi değil, ona ek bir gidiş-dönüş kaybetmemeyi hedefliyoruz.</div>
+  </div>
+  <div class="panel">
+    <h4>Bir oturumun zaman çizelgesi</h4>
+    <div class="seq" id="life"></div>
+    <p class="small" style="margin-top:12px">Gri: TCP. Siyah: bağlantı kontrolü (akış 0). Kırmızı: görev çerçeveleri. Kesikli: push. Gerçekte sıra zamanlayıcıya göre değişebilir.</p>
+  </div>
+</section>
+
+<section class="sec two" id="govde">
+  <div class="txt">
+    <h2>Büyük mesajlar: küçük bir baş çerçeve ve parçalanmış bir gövde</h2>
+    <p>Bir ABP mesajı bir <b>baş çerçeve</b> (TASK_REQUEST ya da TASK_UPDATE, codec ile kodlanmış, en fazla 16 KB) ve isteğe bağlı bir <b>gövdeden</b> oluşur.</p>
+    <ul>
+      <li>Yük <code>inline_max</code> = 8 KiB'a kadarsa baş çerçevenin içinde (params ya da partial alanında) gider.</li>
+      <li>Daha büyükse baş çerçeve <code>body_len</code> ile gövdenin boyunu duyurur; gövde ham bayt olarak, en fazla 16 KB'lık DATA çerçeveleriyle gelir.</li>
+      <li>END_STREAM akışın son çerçevesine konur: gövde yoksa baş çerçeveye, varsa son DATA'ya.</li>
+      <li>Duyurulmamış DATA ya da duyurulandan fazlası PROTOCOL hatasıdır.</li>
+      <li>Zamanlayıcı gövdeyi önceden bölmez; sıra o akışa geldikçe pencere ve kota kadar dilim keser. 1 MB'lık bir gövde bellekte 64 ayrı çerçeve olarak durmaz.</li>
+    </ul>
+    <p>Örnek: 1 MB'lık bir <code>echo</code> cevabı = <code>TASK_UPDATE{seq: 1, body_len: 1048576}</code> + 64 DATA çerçevesi (64 × 16 384 = 1 048 576), END_STREAM sonuncusunda. Başlıkların toplam maliyeti yaklaşık 65 × 11 = 715 bayt, yani yükün yaklaşık %0,07'si.</p>
+    <div class="why"><b>ABP için anlamı:</b> Büyük yüklerde (256 KB–1 MB) protokoller arasındaki bayt farkının neredeyse kaybolmasını bekliyoruz; orada baskın olan yükün kendisi. Kazanç küçük mesajlarda aranmalı.</div>
+  </div>
+  <div class="panel">
+    <h4>1 MB gövde ve araya giren acil akış</h4>
+    <div class="tape"><span class="d">3 · TASK_UPDATE body_len 1 MiB</span><span class="d">3 · DATA 1/64</span><span class="d">3 · DATA 2/64</span><span class="u">1 · TASK_UPDATE "Mer"</span><span class="d">3 · DATA 3/64</span><span class="d">3 · DATA 4/64</span><span class="u">1 · TASK_UPDATE "haba"</span><span class="d">3 · DATA 5/64</span><span>…</span><span class="d">3 · DATA 64/64 · END_STREAM</span></div>
+    <p class="small">Akış 1'in token'ları, akış 3'ün dosyasının bitmesini beklemiyor. Bu, demo senaryosunun ikinci adımı.</p>
+    <h4>8 KiB sınırı neden 8?</h4>
+    <p class="small">16 KiB'lık çerçevede baş çerçevenin diğer alanlarına ve JSON codec seçildiğinde ikili verinin base64 şişmesine yer kalsın diye: 8 KiB base64 ile yaklaşık 11 KiB olur ve yine tek çerçeveye sığar.</p>
+  </div>
+</section>
+
+<section class="sec" id="abp-kontrol">
+  <div class="txt">
+    <h2>ABP'de kredi ve zamanlayıcı: acil çerçeve en fazla bir parça bekler</h2>
+    <div class="cols2">
+      <div>
+        <h3>Kredi kuralları</h3>
+        <ul>
+          <li>Kredi yalnızca TASK_UPDATE ve DATA yüklerinden düşülür. Kontrol çerçeveleri ve TASK_REQUEST kredi kullanmaz; görev açmayı <code>max_streams</code> sınırlar (HTTP/2'de de HEADERS akış kontrolüne tabi değildir).</li>
+          <li>Gönderen, çerçeveyi gönderince iki pencereden de düşer; WINDOW_UPDATE gelince ekler.</li>
+          <li>Alan, her çerçeveyi geldiği anda bağlantı penceresinden düşer. Akış kapalı, iptal edilmiş ya da reddedilmişse krediyi hemen geri verir.</li>
+          <li>Tüketilen bayt yarım pencereyi geçince toplu bir WINDOW_UPDATE gider.</li>
+          <li>Karşı taraf penceresini aşarsa: ERROR(FLOW_CONTROL) ve bağlantı kapanır.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Zamanlayıcının karar sırası</h3>
+        <ol>
+          <li><b>Kontrol sınıfı</b> (PING/ACK, WINDOW_UPDATE, RST_STREAM, CANCEL, ERROR, HELLO) her zaman önce.</li>
+          <li><b>Öncelik seviyeleri</b> 0 (en acil) ile 7 arasında katı sırayla.</li>
+          <li><b>Aynı seviyede</b> bayt tabanlı DRR, akış başına tur başına 16 KB.</li>
+          <li><b>Açlık koruması</b>: alt seviyede bekleyen varsa, her 1 MB üst seviye trafiğinden sonra ona bir kota.</li>
+          <li><b>Uygunluk</b>: akışın bir sonraki çerçevesi pencereye sığıyorsa. TASK_UPDATE bölünemez, tamamı sığmalı; DATA için 1 bayt yeter.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <h4>Bir çerçevenin uygulamadan kabloya yolu</h4>
+    <div class="pipe">
+      <div class="st ok"><h4>Akış kuyrukları</h4>
+        <div class="tape"><span class="h">kontrol · PING</span></div>
+        <div class="tape"><span class="u">P1 · akış 1 · UPDATE</span></div>
+        <div class="tape"><span class="d">P6 · akış 3 · gövde 1 MB</span></div>
+        <small>Sıra burada hâlâ değişebilir.</small></div>
+      <span class="arw" aria-hidden="true"></span>
+      <div class="st ok"><h4>Zamanlayıcı</h4><span>kontrol &gt; P0…P7 katı; seviye içi DRR; pencere kontrolü; gövdeden dilim keser</span><small>Karar burada verilir.</small></div>
+      <span class="arw" aria-hidden="true"></span>
+      <div class="st no"><h4>bufio yazıcı</h4><span>≈ 1 çerçeve (16 KB + 11 B); her Write'ta tek çerçeve</span><small>Artık sıra değişemez.</small></div>
+      <span class="arw" aria-hidden="true"></span>
+      <div class="st no"><h4>Çekirdek soket tamponu</h4><span>TCP_NOTSENT_LOWAT ≈ 32 KB ile sınırlı</span><small>Artık sıra değişemez.</small></div>
+      <span class="arw" aria-hidden="true"></span>
+      <div class="st no"><h4>Ağ</h4><span>netem kuyruğu ≈ 2 × BDP</span><small>TCP sırasıyla gider.</small></div>
+    </div>
+    <p class="small" style="margin-top:12px">Gri kutulardaki her bayt, acil bir çerçevenin önünde bekleyen bayttır. Bu yüzden plan hepsini küçük tutuyor: en kötü durumda acil çerçeve, yazılmakta olan bir çerçeve + LOWAT + bir çekirdek tamponu kadar bekler.</p>
+  </div>
+</section>
+
+<section class="sec" id="mimari">
+  <div class="txt">
+    <h2>Mimari ve kod: dört kişi, dört modül, tek sözleşme</h2>
+    <p>Önerideki Şekil 1'in metin hali. Her ajanın içinde aynı ABP kütüphanesi çalışıyor; iki ajan arasında tek bir TCP bağlantısı var. Altta, aynı iş yükünü HTTP ile çalıştıran karşılaştırma tabanları ve ölçüm düzeneği duruyor.</p>
+  </div>
+  <div class="panel">
+    <div class="arch">
+      <div class="ag"><h4>Ajan A (istemci)</h4>
+        <div class="ly">Ajan mantığı (LLM, araçlar, görevler)</div>
+        <div class="ly">ABP API: open_stream, send, on_message</div>
+        <div class="ly lib"><b>ABP kütüphanesi</b><br>çerçeve codec'i · akış çoğullayıcı · öncelik zamanlayıcı · akış başına kredi · oturum ve yetenek el sıkışması</div>
+        <div class="ly sock">TCP soketi (kalıcı, NODELAY)</div>
+      </div>
+      <div class="wirebox"><div class="tape"><span class="u">1</span><span class="d">3</span><span class="d">3</span><span class="u">1</span><span class="h">0</span><span>5</span></div>tek TCP bağlantısı<br>(gerçek ya da netem ile mobil benzeri)</div>
+      <div class="ag"><h4>Ajan B (sunucu)</h4>
+        <div class="ly">Ajan mantığı (aynı yetenek kodu)</div>
+        <div class="ly">ABP API: HandleSkill, Push</div>
+        <div class="ly lib"><b>ABP kütüphanesi</b><br>aynı kod, sunucu rolünde</div>
+        <div class="ly sock">TCP soketi (kalıcı, NODELAY)</div>
+      </div>
+      <div class="harn">
+        <div><b>Karşılaştırma tabanları</b><br>HTTP/1.1 ve HTTP/2 + JSON-RPC + SSE; aynı yetenek kodu, aynı iş yükü</div>
+        <div><b>Ölçüm düzeneği</b><br>throughput, p50/p95/p99, TTFB, bayt/mesaj; netem ile gecikme ve kayıp</div>
+        <div><b>Analiz</b><br>JSONL sonuçlar → pandas + matplotlib grafikler</div>
+      </div>
+    </div>
+  </div>
+  <div class="cols2">
+    <div class="txt">
+      <h3>Dil: Go (eğer sıfırdan başlıyorsanız)</h3>
+      <p>Öneri "Python asyncio ya da Go" diyor; plan Go'yu öneriyor. Sebep adil karşılaştırma: Go'nun standart kütüphanesinde üretim kalitesinde HTTP/1.1, HTTP/2 ve TLS'siz HTTP/2 (h2c) var; üçü de aynı kalitede Go kodu. Python'da HTTP/2 üçüncü parti saf Python, HTTP/1.1 ayrıştırıcıları C ile hızlandırılmış; protokolleri değil kütüphaneleri ölçmüş olurdunuz. Elinizde Python'da çalışan bir prototip varsa plan Python'da kalmayı söylüyor.</p>
+      <h3>Bağlantı başına goroutine düzeni</h3>
+      <ul>
+        <li><b>1 okuyucu</b>: çerçeveleri okur, kontrol çerçevelerini kendisi işler, diğerlerini akışların kuyruğuna koyar. Yavaş bir akış için asla bloklanmaz; bloklansa tek yavaş tüketici bütün bağlantıyı durdururdu.</li>
+        <li><b>1 yazıcı</b>: zamanlayıcıdan sıradaki çerçeveyi alır; yalnızca gönderilecek başka bir şey kalmadığında flush eder (küçük çerçeveler tek sistem çağrısında birleşir).</li>
+        <li><b>Her akış için 1 goroutine</b>: uygulama kodu (Send, Recv).</li>
+      </ul>
+      <h3>Demo ajanların yetenekleri</h3>
+      <ul>
+        <li><code>generate</code>: sahte LLM; N token'ı belirli aralıklarla akıtır (akış ve TTFB).</li>
+        <li><code>echo</code>: S baytlık metin ya da ikili yükü geri döner (gecikme, boyut, kodlama deneyleri).</li>
+        <li><code>blob</code>: S baytı DATA gövdesi olarak döner (1 MB transfer, öncelik ve HoL deneyleri).</li>
+        <li><code>progress</code>: yüzde ilerleme bildiren uzun görev (iptal demosu).</li>
+      </ul>
+      <h3>Sunumdaki canlı demo</h3>
+      <ol>
+        <li>Bağlan ve sunucunun yeteneklerini yazdır.</li>
+        <li>Düşük öncelikli 1 MB <code>blob</code> ile yüksek öncelikli <code>generate</code>'i aynı anda başlat: token'lar transferin arkasında beklemez.</li>
+        <li>Ajan B, A'nın istemediği bir push gönderir ("görev N'in çıktısı hazır").</li>
+        <li>Bir <code>progress</code> görevini iptal et.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Repo ve sorumlular</h3>
+      <div class="tw"><table class="stack">
+        <thead><tr><th>Klasör</th><th>İçerik</th><th>Kim</th></tr></thead>
+        <tbody>
+          <tr><td><code>spec/PROTOCOL.md</code></td><td>Yazılı protokol tanımı, örnek hex çerçeveler</td><td>Ahmet</td></tr>
+          <tr><td><code>frame/</code>, <code>codec/</code></td><td>11 baytlık başlık, HELLO ve kontrol çerçeveleri, MessagePack/JSON</td><td>Ahmet</td></tr>
+          <tr><td><code>abp/</code></td><td>Okuyucu/yazıcı döngüleri, akış tablosu, durum makinesi, zamanlayıcı, kredi, oturum, API</td><td>Sultan</td></tr>
+          <tr><td><code>agents/</code></td><td>Ortak yetenek kodu, demo ajanlar A ve B</td><td>Evrim</td></tr>
+          <tr><td><code>baseline/</code></td><td>HTTP JSON-RPC + SSE sunucu ve istemcisi (h1, h2, h2c)</td><td>Evrim</td></tr>
+          <tr><td><code>bench/</code>, <code>internal/countconn</code></td><td>abpbench, bayt ve bağlantı sayacı, netem betikleri, deney matrisi</td><td>Rüya</td></tr>
+          <tr><td><code>analysis/</code></td><td>plots.py ile tüm rapor grafikleri</td><td>Rüya</td></tr>
+        </tbody>
+      </table></div>
+      <h3>API'nin görüntüsü (plandan)</h3>
+<pre class="cp"><code>conn, _ := abp.Dial(ctx, addr, abp.Config{AgentID: "agent-a", Codec: codec.MsgPack})
+caps := conn.PeerCapabilities()
+updates, _ := conn.Call(ctx, "generate", params, abp.WithPriority(1))
+for u := range updates { fmt.Print(u.Partial) }
+
+srv := abp.NewServer(abp.Config{AgentID: "agent-b", MaxStreams: 1024})
+srv.HandleSkill("echo", func(ctx context.Context, req *abp.Request, w abp.UpdateWriter) error {
+    return w.Update(ctx, abp.Update{Seq: 1, Body: req.Body, Final: true})
+})</code></pre>
+      <h3>Takvim (plandaki sıfırdan başlama senaryosu)</h3>
+      <table>
+        <thead><tr><th>Tarih</th><th>Kilometre taşı</th></tr></thead>
+        <tbody>
+          <tr><td class="nw-r">4–5 Ara</td><td>Durum tespiti, "ilk gün sözleşmesi" (çerçeve tablosu, HELLO düzeni, Skill arayüzü, sonuç şeması), netem'in çalıştığını doğrula</td></tr>
+          <tr><td class="nw-r">6–9 Ara</td><td>M1: codec, HELLO, FIFO çoğullayıcı, baş + gövde, yetenekler, HTTP tabanı</td></tr>
+          <tr><td class="nw-r">10–12 Ara</td><td>M2: kredi, zamanlayıcı ve LOWAT, push, TLS; düzenek üç protokolü de çalıştırır</td></tr>
+          <tr><td class="nw-r">13 Ara</td><td>Özellik dondurma; küçültülmüş deney matrisi</td></tr>
+          <tr><td class="nw-r">14–18 Ara</td><td>M3: tam matris (gece boyunca), düzeltmeler</td></tr>
+          <tr><td class="nw-r">19–20 Ara</td><td>M4: son koşular, grafikler, kod dondurma</td></tr>
+          <tr><td class="nw-r">21–25 Ara</td><td>Rapor; 25 Aralık teslim</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="duzenek">
+  <div class="txt">
+    <h2>Deney düzeneği: adil olmayan karşılaştırma hiçbir şey kanıtlamaz</h2>
+    <div class="cols2">
+      <div>
+        <h3>Rakipler</h3>
+        <ul>
+          <li><b>HTTP/1.1 + JSON</b>, 6 bağlantılı havuz (ana karşılaştırma). Havuz 1 ve sınırsız ayrıca, etiketli duyarlılık koşuları olarak.</li>
+          <li><b>HTTP/2 + JSON</b>: TLS ile h2, TLS'siz h2c.</li>
+          <li>Akış için JSON-RPC + SSE, A2A ve MCP'nin yaptığı gibi.</li>
+        </ul>
+        <h3>Adillik kuralları</h3>
+        <ul>
+          <li>Aynı dil, aynı yetenek kodu; çıktıların aynı olduğu hash ile test edilir.</li>
+          <li>TLS ya hepsinde açık ya hepsinde kapalı.</li>
+          <li>Aynı çerçeve boyu (16 KiB), aynı pencereler (1 MiB / 3 MiB), aynı akış sınırı (1024).</li>
+          <li>Sıkıştırma kapalı (gzip bayt sayılarını bozmasın).</li>
+          <li>Bağlantılar sayılır: ABP = 1, h2 = 1, h1 ≤ 6. Aşan koşu geçersiz sayılır.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Karışıklık (confound) ve ablasyon</h3>
+        <p>ABP aynı anda iki şeyi değiştiriyor: çerçevelemeyi ve kodlamayı. Kazancın ne kadarının hangisinden geldiğini ayırmak için ABP ve HTTP/2 hem JSON hem MessagePack ile çalıştırılır (2 × 2). Sunumda en çok sorulacak soru büyük ihtimalle bu.</p>
+        <h3>Neler kaydedilir</h3>
+        <p>Her koşu tek satır JSON: tüm parametreler, metrikler, ortam (Go sürümü, git commit'i, pencereler, codec, bağlantı sayısı, LOWAT, netem ayarları). İstemci sunucunun CPU kullanımını ayrı porttaki bir yönetim uç noktasından okur, ölçülen bağlantıya dokunmadan.</p>
+      </div>
+    </div>
+  </div>
+  <div class="tw">
+    <table class="stack">
+      <thead><tr><th>Deney</th><th>Ne değişiyor</th><th>Sabit</th><th>Cevapladığı soru</th></tr></thead>
+      <tbody>
+        <tr><td>1 · Eşzamanlılık</td><td>protokol × 1, 10, 100, 1000 görev</td><td>1 KB metin, netem yok</td><td>Çok görev aynı anda olunca kim ölçekleniyor?</td></tr>
+        <tr><td>2 · Yük boyutu</td><td>64 B, 1 KB, 16 KB, 256 KB, 1 MB × metin/ikili</td><td>10 görev</td><td>Başlık ve kodlama kazancı hangi boyutta kayboluyor? base64'ün bedeli ne?</td></tr>
+        <tr><td>3 · Ağ koşulları</td><td>RTT 10/50/100/200 ms × kayıp %0/0,5/1/2/5</td><td>100 görev, 1 KB</td><td>Mobil benzeri ağlarda gecikme ve TCP HoL</td></tr>
+        <tr><td>4 · Akış TTFB</td><td>protokol × RTT × kayıp</td><td><code>generate</code>: 100 görev, 50 token, 20 ms arayla</td><td>İlk token ne zaman geliyor?</td></tr>
+        <tr><td>5 · HoL ve öncelik</td><td>ABP öncelik açık/kapalı × LOWAT açık/kapalı; h2; h1 × kayıp %0/1/5</td><td>RTT 50 ms, 20 Mbit/s darboğaz, arka planda sürekli 1 MB transfer, saniyede 50 acil sonda</td><td>Zamanlayıcı acil mesajı gerçekten öne alıyor mu?</td></tr>
+        <tr><td>6 · Kodlama ablasyonu</td><td>{ABP, h2} × {MessagePack, JSON} × 64 B–256 KB</td><td>Metin yük, 10 görev</td><td>Kazancın ne kadarı çerçevelemeden, ne kadarı kodlamadan?</td></tr>
+        <tr><td>7 · Push teslimi (ek)</td><td>ABP push ve <code>GET /events</code> × RTT</td><td>10 ms'de bir olay</td><td>Bildirim ne kadar çabuk ulaşıyor?</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec" id="beklenti">
+  <div class="txt">
+    <h2>Ne bekliyoruz: küçük mesajlarda büyük, büyük mesajlarda küçük fark</h2>
+    <p>Bunlar ölçülmemiş beklentiler. Sonuçlar farklı çıkarsa raporun asıl değeri o olur; "HTTP/2 + MessagePack zaten yeterli" de geçerli bir bulgudur.</p>
+  </div>
+  <div class="panel">
+    <h4>Hesapla: tek bir token güncellemesi telde kaç bayt?</h4>
+    <div class="flds">
+      <label for="ctok">Token (partial)</label><input id="ctok" type="text" value="merhaba">
+      <label for="cseq">seq</label><input id="cseq" type="number" inputmode="numeric" value="1">
+      <label for="cprog">progress</label><input id="cprog" type="number" inputmode="numeric" value="2">
+    </div>
+    <div id="cout" aria-live="polite"></div>
+    <p class="small">Yalnızca güncelleme başına maliyet. Buna görev başına bir kez ödenen başlıklar eklenir: HTTP/1.1'de istek ve yanıt başlıkları tipik olarak birkaç yüz bayt; HTTP/2'de HPACK, ilk istekten sonra bunları onlarca bayta indirir; ABP'de görev açmak tek bir TASK_REQUEST çerçevesidir.</p>
+  </div>
+  <div class="tw">
+    <table class="stack">
+      <thead><tr><th>Beklenti</th><th>Neden</th><th>Deney</th><th>Güven</th></tr></thead>
+      <tbody>
+        <tr><td>Küçük mesajlarda mesaj başına bayt: ABP, HTTP/1.1'den çok az; HTTP/2'den belirgin şekilde az</td><td>Metin başlık / HPACK bloğu ve JSON alan adları yok</td><td>2, 6</td><td><span class="tag hi">yüksek</span></td></tr>
+        <tr><td>100–1000 eşzamanlı görevde p99 gecikme: ABP ve h2, 6 bağlantılı h1'den çok iyi</td><td>h1'de istekler havuz kuyruğunda bekler (istek düzeyinde HoL)</td><td>1</td><td><span class="tag hi">yüksek</span></td></tr>
+        <tr><td>ABP ile h2 arasındaki throughput farkı küçük-orta; farkın büyük kısmı kodlamadan</td><td>İkisi de ikili çerçeveli ve çoğullamalı; asıl fark JSON ve HTTP semantiği</td><td>1, 6</td><td><span class="tag md">orta</span></td></tr>
+        <tr><td>256 KB–1 MB yüklerde protokoller arası fark kaybolur</td><td>Baytı yük belirler; ABP'de 8 KiB üstü ham DATA, kodlama yalnızca küçük baş çerçeveye dokunur</td><td>2</td><td><span class="tag hi">yüksek</span></td></tr>
+        <tr><td>Arka planda toplu transfer varken acil sondanın p99'u: ABP (öncelik + LOWAT) &lt; ABP (öncelik kapalı) ≈ h2</td><td>Zamanlayıcı acil çerçeveyi öne alır; Go h2 adil paylaştırır</td><td>5</td><td><span class="tag md">orta</span></td></tr>
+        <tr><td>LOWAT kapalıyken öncelik etkisinin büyük kısmı kaybolur</td><td>Çekirdek tamponunda bekleyen MB'lar sıralanamaz</td><td>5</td><td><span class="tag md">orta</span></td></tr>
+        <tr><td>Kayıp %2–5'e çıkınca ABP ve h2'nin kuyruk gecikmesi kötüleşir; h1 bazı hücrelerde kazanabilir</td><td>TCP düzeyinde HoL; h1'de kayıp yalnızca bir bağlantıyı durdurur</td><td>3, 5</td><td><span class="tag hi">yüksek</span></td></tr>
+        <tr><td>Bağlantı kurulumu: ABP ≈ h2</td><td>İkisi de TCP için 1 RTT, sonra ilk görev hemen yola çıkar</td><td>kurulum ölçümü</td><td><span class="tag hi">yüksek</span></td></tr>
+        <tr><td>Mesaj başına CPU: ABP &lt; HTTP</td><td>JSON ayrıştırma ve başlık işleme yok</td><td>tümü (getrusage)</td><td><span class="tag md">orta</span></td></tr>
+        <tr><td>Yüksek RTT'de TTFB: ABP ≈ h2, h1'den iyi</td><td>h1'de görevler bağlantı kuyruğunda bekler</td><td>4</td><td><span class="tag md">orta</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec two" id="sunum">
+  <div class="txt">
+    <h2>30 dakikalık sunum için bir akış önerisi</h2>
+    <p>Rollere göre dağıtılmış bir öneri; kendi slotunuza göre uyarlayın. Her konuşmacının dayanacağı bölümler sağda.</p>
+    <p>Altın kural: her tasarım kararını bir problemle eşleyin. "11 baytlık başlık" değil, "TCP mesaj sınırı vermediği için uzunluk önekli çerçeve, ve onu da HTTP'nin metin başlıkları yerine sabit boyutlu yaptık" deyin.</p>
+    <p>Bir slaytta sonuç yoksa beklentiyi söyleyin ve hangi deneyin onu test ettiğini gösterin.</p>
+  </div>
+  <div class="tw">
+    <table class="stack">
+      <thead><tr><th>Dakika</th><th>Konuşmacı</th><th>İçerik</th><th>Bu rehberde</th></tr></thead>
+      <tbody>
+        <tr><td class="nw-r">0–3</td><td>Ahmet</td><td>Problem: ajanlar bugün HTTP + JSON + SSE konuşuyor; üç sorun (metin ek yükü, istek/yanıt ve HoL, mobil ağlarda gecikme)</td><td>MCP ve A2A, HTTP/1.1</td></tr>
+        <tr><td class="nw-r">3–8</td><td>Evrim</td><td>Arka plan: TCP bayt akışı, HTTP/1.1 ve HTTP/2, iki tür HoL</td><td>TCP, HTTP/2, Baş-tıkanması</td></tr>
+        <tr><td class="nw-r">8–14</td><td>Ahmet</td><td>ABP tasarımı: neyin yerine ne, çerçeve, tipler, el sıkışma, baş + gövde</td><td>Neyin yerine ne, Çerçeve, Bağlantının yaşamı</td></tr>
+        <tr><td class="nw-r">14–19</td><td>Sultan</td><td>Çoğullayıcı, kredi, zamanlayıcı, LOWAT</td><td>Akış kontrolü, Zamanlama, Kredi ve zamanlayıcı</td></tr>
+        <tr><td class="nw-r">19–23</td><td>Evrim</td><td>Canlı demo: öncelikli generate + 1 MB blob, push, iptal</td><td>Mimari ve kod</td></tr>
+        <tr><td class="nw-r">23–28</td><td>Rüya</td><td>Deney düzeneği, adillik, ilk sonuçlar ya da beklentiler</td><td>Ölçüm, Deney düzeneği, Beklentiler</td></tr>
+        <tr><td class="nw-r">28–30</td><td>Hepsi</td><td>Sınırlamalar (TCP HoL, HTTP/2'ye benzerlik) ve sorular</td><td>Zor sorular</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec" id="sorular">
+  <div class="txt">
+    <h2>Gelmesi muhtemel zor sorular ve cevap iskeletleri</h2>
+    <details><summary>"Bu zaten HTTP/2 değil mi?"</summary><div>Çerçeveleme ve çoğullama fikrini HTTP/2'den aldığımızı açıkça söyleyin. Farklar: HTTP semantiği yok (HEADERS, HPACK, path, durum kodu yok); görev odaklı çerçeve tipleri var; öncelik protokolün parçası ve zamanlayıcı onu uyguluyor; yük varsayılan olarak ikili; push gerçek bir bildirim. Ve iddiamızı ölçüyoruz: fark ne kadar ve nereden geliyor (kodlama ablasyonu).</div></details>
+    <details><summary>"Neden gRPC değil?"</summary><div>gRPC, HTTP/2 + Protocol Buffers'tır. Bizim "h2 + MessagePack" ablasyon hücremiz ona yakın bir noktayı temsil ediyor. gRPC yine de her çağrıda HEADERS ve trailer taşır; görev, yetenek ve öncelik kavramı yoktur. A2A'nın yeni sürümlerinin gRPC bağlaması eklemesi, sektörün de ikili kodlamaya yöneldiğini gösteriyor ve motivasyonumuzu destekliyor. gRPC'yi doğrudan ölçmüyoruz; gelecek çalışma olarak söyleyin.</div></details>
+    <details><summary>"TCP'deki baş-tıkanmasını QUIC çözerdi, neden TCP?"</summary><div>Doğru. Kapsamımız TCP üstünde bir uygulama katmanı protokolü tasarlamak. Akış ve çerçeve modelimiz QUIC akışlarına doğal biçimde eşlenebilir; bu bir sonraki adım. TCP HoL'u saklamıyoruz, Deney 3 ve 5'te ölçüp raporluyoruz.</div></details>
+    <details><summary>"Başlığınız HTTP/2'den büyük. Nasıl daha verimli olacak?"</summary><div>Evet, 11 ve 9 bayt: bir sürüm baytı ve 4 baytlık uzunluk alanı. Kazancı başlıktan beklemiyoruz. HTTP/2'de her görev bir HEADERS çerçevesi, HPACK bloğu ve HTTP semantiği taşır; yük JSON'dur. ABP'de görev tek bir çerçevedir ve yük alan adları olmayan MessagePack dizisidir. Tek token'lık güncelleme hesabını gösterin.</div></details>
+    <details><summary>"Neden WebSocket değil?"</summary><div>WebSocket çerçeveleme ve çift yön verir ama çoğullama, akış başına akış kontrolü, öncelik ve görev semantiği yoktur. Bunların hepsini üstüne yazmak, ABP'yi WebSocket'in içinde yeniden yazmak olurdu; üstelik bir HTTP upgrade el sıkışması eklerdi.</div></details>
+    <details><summary>"HTTP/1.1'e neden 6 bağlantı verdiniz? Bu adil mi?"</summary><div>6, tarayıcıların ve yaygın istemcilerin sunucu başına geleneksel sınırı. Sınırsız havuz 1000 görevde 1000 TCP bağlantısı, yani 1000 başlangıç penceresi ve bağımsız kayıp kurtarma demek; bu bir protokol karşılaştırması olmaz. Havuz 1 ve sınırsız ayrıca raporlanıyor ve her koşuda bağlantılar sayılıyor.</div></details>
+    <details><summary>"Kazanç protokolden mi, JSON yerine MessagePack kullanmaktan mı?"</summary><div>Tam olarak bunun için 2 × 2 kodlama ablasyonu var: ABP-JSON, ABP-MessagePack, h2-JSON, h2-MessagePack. Metin yüklerle yapılıyor ki base64 üçüncü bir etki olarak karışmasın.</div></details>
+    <details><summary>"Neden Go?"</summary><div>Aynı dilde, aynı kalitede HTTP/1.1, HTTP/2 ve h2c standart kütüphanede. Python'da HTTP/2 saf Python, HTTP/1.1 ayrıştırıcıları C ile hızlandırılmış; protokolleri değil kütüphaneleri ölçmüş olurduk. Ayrıca goroutine modeli Şekil 1'deki okuyucu/yazıcı/akış yapısına birebir oturuyor.</div></details>
+    <details><summary>"Güvenlik?"</summary><div>TLS isteğe bağlı ve tüm protokollerde aynı ayarla. Çerçeve boyu sınırı bozuk başlığın dev bellek ayırmasını engeller; max_streams sınırı açılan görev sayısını sınırlar; çerçeve okuyucu fuzz testinden geçiyor. Kimlik doğrulama ve yetkilendirme kapsam dışı: HELLO'daki agent_id yalnızca bir beyan.</div></details>
+    <details><summary>"tc-netem gerçek mobil ağı temsil ediyor mu?"</summary><div>Kısmen. netem sabit gecikme ve bağımsız rastgele kayıp üretir. Gerçek mobil ağda kayıplar ardışıktır, gecikme dalgalanır, bant genişliği değişir. Bunu sınırlama olarak yazın.</div></details>
+    <details><summary>"Bu gerçek dünyada kullanılır mı?"</summary><div>Hedef ölçüme dayalı bir cevap üretmek: ajan trafiği için HTTP'nin maliyeti ne? Fark küçük çıkarsa bu da bir bulgu: "HTTP/2 + ikili kodlama yeterli". Fark büyük çıkarsa ajan protokollerinin ikili bir taşıma bağlamasına ihtiyaç duyduğunu gösteren veri elimizde olur.</div></details>
+  </div>
+</section>
+
+<section class="sec" id="sozluk">
+  <div class="txt"><h2>Sözlük</h2></div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Terim</th><th>Anlamı</th></tr></thead>
+      <tbody id="glo"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec" id="sina">
+  <div class="txt">
+    <h2>Kendini sına</h2>
+    <p>Cevabı açmadan önce yüksek sesle anlatmayı deneyin. Anlatamadığınız soru, sunumda takılacağınız yerdir.</p>
+    <details><summary>TCP'ye neden "mesaj" değil "bayt akışı" taşır deriz ve bu ABP'yi nasıl etkiler?</summary><div>TCP yazma çağrılarının sınırlarını korumaz; alıcı veriyi her parçalanmayla okuyabilir. Bu yüzden ABP her mesajın önüne sabit boyutlu bir başlık ve uzunluk koyar (uzunluk önekli çerçeveleme).</div></details>
+    <details><summary>ABP başlığının beş alanı ve boyutları?</summary><div>Sürüm 1 B, Tip 1 B, Bayraklar 1 B, Akış ID 4 B, Uzunluk 4 B: toplam 11 bayt, big-endian.</div></details>
+    <details><summary>HTTP/2 çoğullama yaptığı halde neden hâlâ baş-tıkanması var?</summary><div>Çoğullama istek düzeyindeki HoL'u çözer. Ama bütün akışlar tek TCP bağlantısında; kaybolan bir paket, sonraki bütün baytları (her akıştan) yeniden gönderim gelene kadar bekletir.</div></details>
+    <details><summary>Akış 0 ne için? Tek ve çift ID'ler?</summary><div>Akış 0 bağlantı düzeyi: HELLO, CAPABILITIES, PING, bağlantı WINDOW_UPDATE'i, bağlantı ERROR'u. Tek ID'leri istemci, çift ID'leri sunucu açar; ID'ler kesin artan sırada.</div></details>
+    <details><summary>TASK_REQUEST neden kredi kullanmaz?</summary><div>Görev açmak, diğer akışların bağlantı penceresinde ne kadar toplu veri taşıdığına bağlı olmamalı; yoksa 1000 görevlik bir patlama toplu transferlerin arkasında bekler, hatta kilitlenebilir. Sınırı max_streams koyar; aşan akış REFUSED_STREAM alır. HTTP/2'de HEADERS de böyledir.</div></details>
+    <details><summary>64 KB pencere ve 100 ms RTT ile tek bir akış en fazla ne hızda gider?</summary><div>Pencere / RTT = 64 KB / 0,1 s ≈ 640 KB/s. Bu yüzden ölçümlerde pencereleri 1 MiB'a çıkarıp HTTP/2 ile eşitliyoruz.</div></details>
+    <details><summary>"p99 = 120 ms" ne demek, neden ortalama yetmez?</summary><div>İsteklerin %99'u 120 ms'den kısa sürdü. Ortalama, yavaş %1'i gizler; çok sayıda çağrı yapan bir ajan sistemi ise o yavaş %1'e sık sık denk gelir.</div></details>
+    <details><summary>1 MB'lık gövde kaç DATA çerçevesiyle gider ve başlık ek yükü ne?</summary><div>16 KB'lık 64 DATA çerçevesi ve bir baş çerçeve: yaklaşık 65 × 11 = 715 bayt başlık, yükün yaklaşık %0,07'si.</div></details>
+    <details><summary>Kodlama ablasyonu neden gerekli?</summary><div>ABP hem çerçevelemeyi hem kodlamayı değiştiriyor. ABP ve h2'yi JSON ve MessagePack ile ayrı ayrı çalıştırmazsak kazancın kaynağını söyleyemeyiz.</div></details>
+    <details><summary>TCP_NOTSENT_LOWAT olmadan öncelik deneyi neden başarısız olabilir?</summary><div>Linux soket tamponu MB'larca büyüyebilir. Zamanlayıcının seçtiği düşük öncelikli parçalar oraya dökülürse acil çerçeve onların arkasında kalır; çekirdekteki sıra değiştirilemez.</div></details>
+    <details><summary>CANCEL ile RST_STREAM'in farkı?</summary><div>CANCEL uygulama düzeyinde kibar bir "lütfen dur"; görev son bir TASK_UPDATE ve END_STREAM ile kapanabilir. RST_STREAM protokol düzeyinde anında kesme; hata kodu taşır ve o akışta başka çerçeve gelmez.</div></details>
+    <details><summary>Push akışı ile sunucunun açtığı TASK_REQUEST arasındaki fark?</summary><div>TASK_UPDATE ile açılan akış push'tur: kimsenin istemediği, tek yönlü bir bildirim. Sunucunun açtığı TASK_REQUEST ise sunucunun istemciden bir görev istemesidir: eşler arası RPC, push değil.</div></details>
+  </div>
+</section>
+
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p><b>Daha derin okumak için:</b> <a href="https://www.rfc-editor.org/rfc/rfc9293">RFC 9293 (TCP)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9112">RFC 9112 (HTTP/1.1)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9113">RFC 9113 (HTTP/2)</a> · <a href="https://www.rfc-editor.org/rfc/rfc7541">RFC 7541 (HPACK)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9218">RFC 9218 (HTTP öncelikleri)</a> · <a href="https://www.rfc-editor.org/rfc/rfc9000">RFC 9000 (QUIC)</a> · <a href="https://github.com/msgpack/msgpack/blob/master/spec.md">MessagePack spesifikasyonu</a> · <a href="https://www.jsonrpc.org/specification">JSON-RPC 2.0</a> · <a href="https://modelcontextprotocol.io">MCP</a> · <a href="https://a2a-protocol.org">A2A</a> · <a href="https://man7.org/linux/man-pages/man8/tc-netem.8.html">tc-netem</a></p>
+    <p class="small" style="margin:0">Rehberdeki protokol ayrıntıları <code>IMPLEMENTATION_PLAN.md</code> revizyon 3'ten alındı. Plan değişirse ilgili bölümleri güncelleyin.</p>
+  </div>
+</footer>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const enc = new TextEncoder();
+const u8 = s => Array.from(enc.encode(String(s)));
+const hx = b => b.toString(16).padStart(2, '0');
+const hexs = a => a.map(hx).join(' ');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const u16 = n => [(n >>> 8) & 255, n & 255];
+const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, Number.isFinite(v) ? Math.round(v) : a));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- MessagePack encoder with notes ---------- */
+function mp(v, out, notes) {
+  const add = (bytes, t) => { out.push(...bytes); notes.push({b: bytes, t}); };
+  if (v === null || v === undefined) return add([0xc0], 'nil');
+  if (v === true) return add([0xc3], 'true');
+  if (v === false) return add([0xc2], 'false');
+  if (typeof v === 'number') {
+    if (Number.isInteger(v)) {
+      if (v >= 0 && v <= 127) return add([v], 'pozitif fixint = ' + v + ' (tek bayt)');
+      if (v < 0 && v >= -32) return add([0x100 + v], 'negatif fixint = ' + v);
+      if (v >= 0 && v <= 0xff) return add([0xcc, v], 'uint8 = ' + v);
+      if (v >= 0 && v <= 0xffff) return add([0xcd, ...u16(v)], 'uint16 = ' + fmt(v));
+      if (v >= 0 && v <= 0xffffffff) return add([0xce, ...u32(v)], 'uint32 = ' + fmt(v));
+      if (v >= -128 && v < 0) return add([0xd0, v & 255], 'int8 = ' + v);
+      if (v >= -32768 && v < 0) return add([0xd1, ...u16(v & 0xffff)], 'int16 = ' + v);
+      if (v >= -2147483648 && v < 0) return add([0xd2, ...u32(v >>> 0)], 'int32 = ' + v);
+    }
+    const dv = new DataView(new ArrayBuffer(8));
+    dv.setFloat64(0, v);
+    return add([0xcb, ...new Uint8Array(dv.buffer)], 'float64 = ' + v);
+  }
+  if (typeof v === 'string') {
+    const b = u8(v), n = b.length;
+    const h = n <= 31 ? [0xa0 | n] : n <= 255 ? [0xd9, n] : n <= 65535 ? [0xda, ...u16(n)] : [0xdb, ...u32(n)];
+    return add([...h, ...b], (n <= 31 ? 'fixstr' : 'str') + ' (' + n + ' bayt) "' + v + '"');
+  }
+  if (Array.isArray(v)) {
+    const n = v.length;
+    add(n <= 15 ? [0x90 | n] : n <= 65535 ? [0xdc, ...u16(n)] : [0xdd, ...u32(n)], (n <= 15 ? 'fixarray' : 'array') + ', ' + n + ' eleman');
+    v.forEach(x => mp(x, out, notes));
+    return;
+  }
+  if (typeof v === 'object') {
+    const k = Object.keys(v), n = k.length;
+    add(n <= 15 ? [0x80 | n] : n <= 65535 ? [0xde, ...u16(n)] : [0xdf, ...u32(n)], (n <= 15 ? 'fixmap' : 'map') + ', ' + n + ' anahtar-değer çifti');
+    k.forEach(key => { mp(key, out, notes); mp(v[key], out, notes); });
+    return;
+  }
+  add([0xc0], 'nil');
+}
+const pack = v => { const out = [], notes = []; mp(v, out, notes); return {out, notes}; };
+const mpParts = (vals, names) => {
+  const parts = [[[0x90 | vals.length], 'fixarray, ' + vals.length + ' eleman (alan adları telde yok, sıra şemadan bilinir)']];
+  vals.forEach((x, i) => pack(x).notes.forEach((nt, j) => parts.push([nt.b, (j === 0 ? names[i] + ' → ' : '      ') + nt.t])));
+  return parts;
+};
+const bars = rows => {
+  const max = Math.max(...rows.map(r => r[1]), 1);
+  return rows.map(([l, v, hot]) => `<div class="br"><span class="bl">${esc(l)}</span><span class="bt"><i class="${hot ? 'hot' : ''}" style="width:${(v / max * 100).toFixed(1)}%"></i></span><b>${fmt(v)} B</b></div>`).join('');
+};
+const dump = parts => parts.map(([b, t]) => `<div><code>${b.length ? hexs(b) : '(boş)'}</code><span>${esc(t)}</span></div>`).join('');
+
+/* ---------- Hero wire ---------- */
+const hs = $('#wire');
+const TOP = ['1', '0', '3', '0', '5', '0'];
+const BOT = ['3', '1', '3', '3', '1', '5', '3', '0', '1', '3', '2', '3', '1', '3'];
+let fr = [], x0 = 0, x1 = 0;
+const t0 = performance.now();
+function tick(now) {
+  const t = reduce ? 0 : (now - t0) / 1000;
+  for (const f of fr) {
+    const span = f.n * f.gap;
+    const p = ((f.i * f.gap + t * 42) % span + span) % span - f.fw - f.gap;
+    const x = f.dir > 0 ? x0 + p : x1 - p - f.fw;
+    f.e.setAttribute('transform', `translate(${x.toFixed(1)},${f.y})`);
+  }
+}
+function drawHero() {
+  const W = hs.clientWidth, H = hs.clientHeight;
+  if (!W) return;
+  const nar = W < 560;
+  const aw = nar ? 44 : Math.min(150, Math.round(W * 0.15));
+  x0 = aw + 14; x1 = W - aw - 14;
+  const cy = Math.round(H / 2), ph = 96, fw = nar ? 28 : 40, fh = 26;
+  const box = (x, a, b) => `<rect class="agb" x="${x}" y="${cy - 66}" width="${aw}" height="132" rx="10"/><text class="agt" x="${x + aw / 2}" y="${cy + (nar ? 6 : -4)}" text-anchor="middle">${a}</text>` + (nar ? '' : `<text class="ags" x="${x + aw / 2}" y="${cy + 18}" text-anchor="middle">${b}</text>`);
+  let s = `<defs><clipPath id="pclip"><rect x="${x0}" y="${cy - ph / 2}" width="${x1 - x0}" height="${ph}" rx="12"/></clipPath></defs>`;
+  s += box(0, nar ? 'A' : 'Ajan A', 'istemci') + box(W - aw, nar ? 'B' : 'Ajan B', 'sunucu');
+  s += `<rect class="pp" x="${x0}" y="${cy - ph / 2}" width="${x1 - x0}" height="${ph}" rx="12"/><line class="pm" x1="${x0 + 10}" x2="${x1 - 10}" y1="${cy}" y2="${cy}"/>`;
+  s += `<text class="lc" x="${x0 + 4}" y="${cy - ph / 2 - 10}">${nar ? 'A → B' : 'A → B: görev istekleri ve kontrol'}</text>`;
+  s += `<text class="lc" x="${x1 - 4}" y="${cy + ph / 2 + 22}" text-anchor="end">${nar ? 'B → A' : 'B → A: güncellemeler, veri, push'}</text>`;
+  s += `<text class="lc" x="${(x0 + x1) / 2}" y="${cy + ph / 2 + 22}" text-anchor="middle">${nar ? '' : 'tek kalıcı TCP bağlantısı'}</text>`;
+  s += `<g clip-path="url(#pclip)" id="fg"></g>`;
+  hs.innerHTML = s;
+  const g = hs.querySelector('#fg');
+  fr = [];
+  const lane = (pat, y, dir, gap) => {
+    const n = Math.ceil((x1 - x0) / gap) + 2;
+    for (let i = 0; i < n; i++) {
+      const id = pat[i % pat.length];
+      const e = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      e.setAttribute('class', 'f' + id);
+      e.innerHTML = `<rect width="${fw}" height="${fh}" rx="4"/><text x="${fw / 2}" y="${fh / 2 + 4.5}" text-anchor="middle">${id}</text>`;
+      g.appendChild(e);
+      fr.push({e, i, y, dir, gap, n, fw});
+    }
+  };
+  lane(TOP, cy - ph / 4 - fh / 2 - 3, 1, fw + (nar ? 34 : 58));
+  lane(BOT, cy + ph / 4 - fh / 2 + 3, -1, fw + (nar ? 8 : 12));
+  tick(performance.now());
+}
+const heroObs = new ResizeObserver(drawHero);
+heroObs.observe(hs);
+const loop = now => { tick(now); requestAnimationFrame(loop); };
+if (!reduce) requestAnimationFrame(loop);
+
+/* ---------- JSON vs MessagePack ---------- */
+const jin = $('#jin'), jout = $('#jout'), JIN0 = jin.value;
+function runJson() {
+  let obj;
+  try { obj = JSON.parse(jin.value); }
+  catch (e) { jout.innerHTML = `<p class="err">Geçerli JSON değil: ${esc(e.message)}</p>`; return; }
+  const j = u8(JSON.stringify(obj)).length;
+  const m = pack(obj).out.length;
+  const isObj = obj !== null && typeof obj === 'object' && !Array.isArray(obj);
+  const pa = pack(isObj ? Object.values(obj) : obj);
+  jout.innerHTML = '<h4>Boyutlar</h4>' + bars([['JSON metni', j], ['MessagePack, map (alan adlarıyla)', m], ['MessagePack, dizi (ABP tarzı)', pa.out.length, 1]])
+    + `<p class="small">Dizi / JSON oranı: %${Math.round(pa.out.length / Math.max(j, 1) * 100)}.${isObj ? '' : ' Üst düzey bir nesne olmadığı için map ile dizi aynı.'}</p>`
+    + '<h4>ABP tarzı baytlar, tek tek</h4><div class="dump">' + dump(pa.notes.map(n => [n.b, n.t])) + '</div>';
+}
+jin.addEventListener('input', runJson);
+$('#jreset').addEventListener('click', () => { jin.value = JIN0; runJson(); });
+runJson();
+
+/* ---------- HoL simulator ---------- */
+const SC = {
+  h1: {wire: ['A', 'A', 'A', 'A', 'A', 'A', 'B', 'C', 'D'], t: 'HTTP/1.1, tek bağlantı: yanıtlar sırayla gider. Kısa B, C, D yanıtları büyük A bitene kadar bekliyor ve 7–9. adımlarda teslim ediliyor. Bu istek düzeyinde baş-tıkanması.'},
+  mux: {wire: ['A', 'B', 'C', 'D', 'A', 'A', 'A', 'A', 'A'], t: 'Çoğullama (HTTP/2, ABP): çerçeveler karışık gidiyor. Kısa yanıtlar 2–4. adımlarda bitiyor; A yalnızca 3 adım gecikiyor.'},
+  loss: {wire: ['A', 'B', 'C', 'D', 'A', 'A', 'A', 'A', 'A', 'A'], lost: 0, retx: 4, t: 'Çoğullama + 1 kayıp: A’nın ilk paketi kayboldu ve 5. adımda yeniden gönderildi. B, C, D alıcıya zamanında ulaştı ama TCP sırayı korumak zorunda; hepsi boşluk dolana kadar bekleyip 5. adımda teslim ediliyor. Çoğullama bu HoL’u çözmüyor.'},
+  quic: {wire: ['A', 'B', 'C', 'D', 'A', 'A', 'A', 'A', 'A', 'A'], lost: 0, retx: 4, by: 'stream', t: 'Aynı kayıp, QUIC (HTTP/3): her akış kendi sırasını tutuyor. Kayıp yalnızca A’yı geciktiriyor; B, C, D zamanında teslim ediliyor. ABP bu katmanda değil, TCP’nin üstünde.'}
+};
+const TK = {A: ' · 1 MB', B: ' · kısa', C: ' · kısa', D: ' · kısa'};
+function runHol(k) {
+  const s = SC[k], n = s.wire.length, N = 10;
+  const arr = s.wire.map((_, i) => i === s.lost ? s.retx + 1 : i + 1);
+  const del = s.wire.map((w, i) => {
+    if (i === s.retx) return null;
+    let d = arr[i];
+    for (let j = 0; j < i; j++) if (j !== s.retx && (s.by !== 'stream' || s.wire[j] === w)) d = Math.max(d, arr[j]);
+    return d;
+  });
+  const tasks = ['A', 'B', 'C', 'D'].map(t => {
+    let a = 0, d = 0;
+    s.wire.forEach((w, i) => { if (w === t && i !== s.retx) { a = Math.max(a, arr[i]); d = Math.max(d, del[i]); } });
+    return {t, a, d};
+  });
+  let h = '<span class="lab"><b>Kablo</b></span>';
+  for (let i = 0; i < N; i++) {
+    const w = s.wire[i];
+    if (!w) { h += '<span class="c"></span>'; continue; }
+    const lost = i === s.lost;
+    h += `<span class="c ${lost ? 'lost' : w}">${w}${lost ? '✕' : i === s.retx ? '↻' : ''}</span>`;
+  }
+  h += '<span></span>';
+  tasks.forEach(t => {
+    h += `<span class="lab"><b>${t.t}</b><span class="lx">${TK[t.t]}</span></span><span class="trk"><i class="${t.t === 'A' ? '' : 'r'}" style="width:${t.a * 10}%"></i>${t.d > t.a ? `<i class="wait" style="left:${t.a * 10}%;width:${(t.d - t.a) * 10}%"></i>` : ''}</span><span class="res">t=${t.d}</span>`;
+  });
+  h += '<span class="ax">adım</span>' + Array.from({length: N}, (_, i) => `<span class="ax">${i + 1}</span>`).join('') + '<span></span>';
+  $('#holgrid').innerHTML = h;
+  $('#holtxt').textContent = s.t;
+  document.querySelectorAll('.segs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+}
+document.querySelectorAll('.segs button').forEach(b => b.addEventListener('click', () => runHol(b.dataset.k)));
+runHol('mux');
+
+/* ---------- Percentile chart ---------- */
+const pc = $('#pc');
+let sd = 11;
+const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+const gs = () => Math.sqrt(-2 * Math.log(1 - rnd() * 0.999999)) * Math.cos(2 * Math.PI * rnd());
+const lat = Array.from({length: 800}, () => rnd() < 0.93 ? 18 * Math.exp(0.22 * gs()) : 48 * Math.exp(0.45 * gs())).sort((a, b) => a - b);
+const pq = p => lat[Math.min(lat.length - 1, Math.ceil(p / 100 * lat.length) - 1)];
+const P = {p50: pq(50), p95: pq(95), p99: pq(99), mean: lat.reduce((a, b) => a + b, 0) / lat.length};
+$('#pk').innerHTML = [['p50 (medyan)', P.p50], ['ortalama', P.mean], ['p95', P.p95], ['p99', P.p99, 1]].map(([l, v, hot]) => `<div class="${hot ? 'hot' : ''}"><b>${v.toFixed(0)} ms</b><span>${l}</span></div>`).join('');
+function drawPc() {
+  const W = pc.clientWidth, H = pc.clientHeight;
+  if (!W) return;
+  const L = 14, R = 14, T = 46, B = 30, nar = W < 520;
+  const xmax = 140, bw = 2.5, nb = xmax / bw;
+  const cnt = new Array(nb).fill(0);
+  lat.forEach(v => { cnt[Math.min(nb - 1, Math.floor(v / bw))]++; });
+  const ym = Math.max(...cnt);
+  const X = v => L + Math.min(v, xmax) / xmax * (W - L - R);
+  const Y = c => H - B - c / ym * (H - B - T);
+  let s = cnt.map((c, i) => c ? `<rect class="hb" x="${X(i * bw).toFixed(1)}" y="${Y(c).toFixed(1)}" width="${Math.max(1, X(bw) - L - 1).toFixed(1)}" height="${(H - B - Y(c)).toFixed(1)}"/>` : '').join('');
+  s += `<line class="axl" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>`;
+  const step = nar ? 40 : 20;
+  for (let v = 0; v <= xmax; v += step) s += `<text x="${X(v)}" y="${H - B + 19}" text-anchor="${v === 0 ? 'start' : v === xmax ? 'end' : 'middle'}">${v}${v === xmax ? ' ms' : ''}</text>`;
+  const mk = [['p50', P.p50, 18, ''], ['ort.', P.mean, 36, 'm'], ['p95', P.p95, 18, ''], ['p99', P.p99, 36, '']];
+  mk.forEach(([l, v, y, c]) => {
+    const x = X(v);
+    s += `<line class="pl ${c}" x1="${x}" x2="${x}" y1="${y + 4}" y2="${H - B}"/>`;
+    s += `<text x="${x}" y="${y}" text-anchor="${x > W - 50 ? 'end' : x < 50 ? 'start' : 'middle'}">${l}${nar ? '' : ' ' + v.toFixed(0)}</text>`;
+  });
+  pc.innerHTML = s;
+}
+const pcObs = new ResizeObserver(drawPc);
+pcObs.observe(pc);
+
+/* ---------- Frame builder ---------- */
+const ERR = ['NO_ERROR', 'PROTOCOL', 'FLOW_CONTROL', 'FRAME_SIZE', 'STREAM_CLOSED', 'REFUSED_STREAM', 'CANCELLED', 'UNKNOWN_SKILL', 'INTERNAL', 'UNSUPPORTED_VERSION', 'UNSUPPORTED_CODEC'];
+const FT = {
+  HELLO: {c: 1, z: 1, f: [['agent', 'agent_id', 't', 'agent-a'], ['ms', 'max_streams', 'n', 1024]], p: v => {
+    const id = u8(v.agent), ms = clamp(+v.ms, 100, 4294967295);
+    return [[[0], 'codec = 0 → MessagePack (gönderdiğim yükleri bununla kodlarım)'], [[0], 'ayrılmış, 0 olmalı'], [u32(16384), 'max_frame_size = 16 384'], [u32(1048576), 'stream_window = 1 048 576 (1 MiB)'], [u32(3145728), 'conn_window = 3 145 728 (3 MiB)'], [u32(ms), 'max_streams = ' + fmt(ms)], [u16(id.length), 'agent_id_len = ' + id.length], [id, 'agent_id = "' + v.agent + '" (UTF-8)']];
+  }},
+  TASK_REQUEST: {c: 3, f: [['skill', 'skill', 't', 'generate'], ['pri', 'priority (0 en acil, 7)', 'n', 1], ['prompt', 'params.prompt', 't', 'merhaba']], p: v => mpParts([v.skill, clamp(+v.pri, 0, 7), {prompt: v.prompt}, 0, null], ['skill', 'priority', 'params', 'body_len', 'deadline_ms'])},
+  TASK_UPDATE: {c: 4, f: [['seq', 'seq', 'n', 1], ['prog', 'progress (0–100)', 'n', 10], ['part', 'partial', 't', 'Mer']], p: v => mpParts([clamp(+v.seq, 0, 4294967295), clamp(+v.prog, 0, 100), v.part, 0, null], ['seq', 'progress', 'partial', 'body_len', 'related_stream'])},
+  DATA: {c: 5, f: [['data', 'gövde (metin olarak)', 't', 'ham bayt']], p: v => [[u8(v.data), 'ham gövde baytları; codec yok']]},
+  CANCEL: {c: 6, f: [['why', 'neden (isteğe bağlı)', 't', 'kullanıcı vazgeçti']], p: v => [[u8(v.why), 'neden, UTF-8: "' + v.why + '"']]},
+  RST_STREAM: {c: 7, f: [['err', 'hata kodu', 's', 6]], p: v => [[u32(+v.err), 'error_code = ' + ERR[+v.err] + '; bu akışta artık çerçeve gelmez']]},
+  PING: {c: 8, z: 1, f: [['op', '8 opak bayt (sayı)', 'n', 42]], p: v => [[[0, 0, 0, 0, ...u32(clamp(+v.op, 0, 4294967295))], '8 opak bayt; cevap aynı baytları ACK bayrağıyla döner']]},
+  WINDOW_UPDATE: {c: 9, f: [['inc', 'artış (bayt)', 'n', 32768]], p: v => { const n = clamp(+v.inc, 1, 2147483647); return [[u32(n), 'increment = ' + fmt(n) + ' bayt kredi iadesi']]; }},
+  ERROR: {c: 10, f: [['err', 'hata kodu', 's', 1], ['msg', 'mesaj (isteğe bağlı)', 't', 'beklenmeyen çerçeve']], p: v => [[u32(+v.err), 'code = ' + ERR[+v.err]], [u8(v.msg), 'mesaj, UTF-8: "' + v.msg + '"']]}
+};
+const ft = $('#fb-type'), fsid = $('#fb-sid'), fend = $('#fb-end'), fack = $('#fb-ack'), ffl = $('#fb-fields');
+ft.innerHTML = Object.keys(FT).map(k => `<option value="${k}">${k} (0x${hx(FT[k].c)})</option>`).join('');
+ft.value = 'TASK_UPDATE';
+let lastSid = '1';
+const chip = (c, b, l) => `<span class="g ${c}"><code>${b.length ? hexs(b) : '—'}</code><small>${esc(l)}</small></span>`;
+function build() {
+  const name = ft.value, T = FT[name], v = {};
+  T.f.forEach(([k]) => { v[k] = $('#fb-' + k).value; });
+  const parts = T.p(v), pay = parts.flatMap(p => p[0]);
+  const sid = clamp(+fsid.value, 0, 2147483647);
+  const fl = (fend.checked ? 1 : 0) | (fack.checked ? 2 : 0);
+  const fn = [fend.checked && 'END_STREAM', fack.checked && 'ACK'].filter(Boolean).join(' + ') || 'yok';
+  $('#fb-bytes').innerHTML = chip('gv', [1], 'Sürüm = 1') + chip('gt', [T.c], 'Tip = ' + name) + chip('gf', [fl], 'Bayrak: ' + fn) + chip('gs', u32(sid), 'Akış ID = ' + fmt(sid)) + chip('gl', u32(pay.length), 'Uzunluk = ' + fmt(pay.length)) + chip('gp', pay, 'Yük · ' + fmt(pay.length) + ' bayt');
+  $('#fb-total').textContent = `Toplam ${fmt(11 + pay.length)} bayt: 11 baytlık başlık + ${fmt(pay.length)} baytlık yük.`;
+  $('#fb-dec').innerHTML = dump(parts);
+  const w = [];
+  if (T.z) w.push('Bu tip her zaman akış 0’da, yani bağlantı düzeyinde gider.');
+  else if (sid === 0) w.push(['WINDOW_UPDATE', 'ERROR'].includes(name) ? 'Akış 0: bu çerçeve tek bir göreve değil, bağlantının tamamına ait.' : 'Hata: bu tip akış 0’da gönderilemez; alıcı PROTOCOL hatasıyla cevap verir.');
+  else w.push(sid % 2 ? `Akış ${fmt(sid)} tek sayı: istemcinin (Ajan A) açtığı bir akış.` : `Akış ${fmt(sid)} çift sayı: sunucunun (Ajan B) açtığı bir akış, ör. push.`);
+  if (name === 'TASK_REQUEST') w.push('TASK_REQUEST kredi harcamaz; açılabilecek görev sayısını max_streams sınırlar.');
+  if (name === 'TASK_UPDATE' || name === 'DATA') w.push('Bu çerçevenin yükü (' + fmt(pay.length) + ' bayt) hem akış hem bağlantı penceresinden düşülür.');
+  if (fack.checked && name !== 'HELLO' && name !== 'PING') w.push('ACK bayrağı yalnızca HELLO (sunucunun cevabı) ve PING cevabında anlamlı.');
+  if (fend.checked && T.z) w.push('END_STREAM akış 0’da anlamsız; bağlantı akışı kapanmaz.');
+  if (pay.length > 16384) w.push('Yük 16 384 baytı aşıyor: alıcı FRAME_SIZE hatası verir. Büyük veri DATA parçalarına bölünür.');
+  $('#fb-note').innerHTML = w.map(x => `<li>${esc(x)}</li>`).join('');
+}
+function fields() {
+  const T = FT[ft.value];
+  ffl.innerHTML = T.f.map(([k, l, kind, d]) => `<label for="fb-${k}">${esc(l)}</label>` + (kind === 's'
+    ? `<select id="fb-${k}">${ERR.map((e, i) => `<option value="${i}"${i === d ? ' selected' : ''}>${i} · ${e}</option>`).join('')}</select>`
+    : `<input id="fb-${k}" ${kind === 'n' ? 'type="number" inputmode="numeric"' : 'type="text"'} value="${esc(d)}">`)).join('');
+  if (T.z) { if (!fsid.disabled) lastSid = fsid.value; fsid.value = 0; fsid.disabled = true; }
+  else if (fsid.disabled) { fsid.disabled = false; fsid.value = lastSid; }
+  build();
+}
+ft.addEventListener('change', fields);
+ffl.addEventListener('input', build);
+ffl.addEventListener('change', build);
+fsid.addEventListener('input', build);
+fend.addEventListener('change', build);
+fack.addEventListener('change', build);
+fields();
+
+/* ---------- Lifecycle sequence ---------- */
+const LIFE = [
+  ['x', 'tcp', 'TCP: SYN → SYN-ACK ← ACK →', '1 RTT. TLS açıksa bir RTT daha.'],
+  ['r', '', 'HELLO · akış 0', 'Kimlik, codec, pencereler, max_streams. Sabit ikili düzen.'],
+  ['r', 'task', 'TASK_REQUEST · akış 1 · generate · öncelik 1', 'Sunucunun cevabı beklenmeden gönderildi (pipelining).'],
+  ['l', '', 'HELLO + ACK · akış 0', 'Sunucunun ayarları; pencereler yalnızca büyüyebilir.'],
+  ['l', '', 'CAPABILITIES · akış 0', 'generate, echo, blob, progress.'],
+  ['l', 'task', 'TASK_UPDATE · akış 1 · seq 1 "Mer"', 'İlk token: TTFB burada ölçülür.'],
+  ['r', 'task', 'TASK_REQUEST · akış 3 · blob 1 MB · öncelik 6', 'İkinci görev aynı bağlantıda; yeni el sıkışma yok.'],
+  ['r', 'task', 'TASK_REQUEST · akış 5 · progress', 'Üçüncü görev: uzun süren bir iş.'],
+  ['l', 'task', 'TASK_UPDATE · akış 3 · body_len 1 048 576', 'Baş çerçeve; ardından 64 DATA gelecek.'],
+  ['l', 'task', 'DATA · akış 3 · 1/64', 'Düşük öncelikli gövde parçası.'],
+  ['l', 'task', 'TASK_UPDATE · akış 1 · seq 2 "haba"', 'Acil akış, toplu transferin arasına giriyor.'],
+  ['r', '', 'WINDOW_UPDATE · akış 3 · +524 288', 'A yarım pencereyi tüketti, kredi iade ediyor.'],
+  ['l', 'push', 'TASK_UPDATE · akış 2 · push · related_stream 3', 'B kendiliğinden yeni bir akış açıyor: "çıktı hazır".'],
+  ['r', '', 'CANCEL · akış 5', 'A uzun görevden vazgeçiyor.'],
+  ['l', 'task', 'TASK_UPDATE · akış 5 · END_STREAM', 'B görevi düzgünce kapatıyor.'],
+  ['l', 'task', 'TASK_UPDATE · akış 1 · seq 50 · END_STREAM', 'Görev 1 tamamlandı.']
+];
+$('#life').innerHTML = '<div class="sq hd"><div><span>Ajan A</span><span>Ajan B</span></div><div class="nt"></div></div>' + LIFE.map(([d, c, t, n]) => `<div class="sq"><div class="ar ${d} ${c}"><span>${esc(t)}</span></div><div class="nt">${esc(n)}</div></div>`).join('');
+
+/* ---------- Per-update byte calculator ---------- */
+function runCalc() {
+  const tok = $('#ctok').value, seq = clamp(+$('#cseq').value, 0, 4294967295), prog = clamp(+$('#cprog').value, 0, 100);
+  const abp = 11 + pack([seq, prog, tok, 0, null]).out.length;
+  const json = JSON.stringify({jsonrpc: '2.0', id: 7, result: {seq, progress: prog, partial: tok}});
+  const ev = 'data: ' + json + '\n\n', n = u8(ev).length;
+  const h2 = 9 + n, h1 = n.toString(16).length + 2 + n + 2, pay = u8(tok).length;
+  $('#cout').innerHTML = bars([['ABP: 11 B başlık + MessagePack dizi', abp, 1], ['HTTP/2: 9 B DATA başlığı + SSE + JSON', h2], ['HTTP/1.1: chunk satırı + SSE + JSON', h1], ['Faydalı yük (token)', pay]])
+    + `<p class="small">Bu örnekte ABP, HTTP/2 + SSE'nin harcadığı baytların %${Math.round(abp / h2 * 100)} kadarını harcıyor. Teldeki baytın faydalı yük olan kısmı: ABP'de %${Math.round(pay / abp * 100)}, HTTP/2'de %${Math.round(pay / h2 * 100)}.</p><pre><code>${esc(ev)}</code></pre>`;
+}
+['#ctok', '#cseq', '#cprog'].forEach(id => $(id).addEventListener('input', runCalc));
+runCalc();
+
+/* ---------- Glossary ---------- */
+const GLO = [
+  ['ACK', 'Onay. TCP’de "şu bayta kadar aldım"; ABP’de HELLO ve PING cevabındaki bayrak.'],
+  ['ALPN', 'TLS el sıkışmasında hangi uygulama protokolünün (h2, http/1.1) konuşulacağının seçilmesi.'],
+  ['Baseline (karşılaştırma tabanı)', 'Kendimizi kıyasladığımız mevcut çözüm: HTTP/1.1 ve HTTP/2 + JSON.'],
+  ['BDP', 'Bant genişliği × RTT: yolda aynı anda duran veri miktarı.'],
+  ['Codec', 'Kodlayıcı/çözücü. ABP’de yükü MessagePack ya da JSON’a çeviren modül; "frame codec" ise çerçeveyi bayta çevirir.'],
+  ['Çerçeve (frame)', 'Protokolün en küçük birimi: başlık + yük.'],
+  ['Çoğullama (multiplexing)', 'Birçok mantıksal akışı tek bir bağlantıda karışık taşımak.'],
+  ['cwnd', 'TCP tıkanıklık penceresi: ağa onay beklemeden ne kadar veri bırakılabileceği.'],
+  ['DRR', 'Deficit Round Robin: akışlara her turda bayt kotası veren adil sıralama.'],
+  ['END_STREAM', '"Bu akışta benden başka çerçeve gelmeyecek" bayrağı.'],
+  ['Akış kontrolü (flow control)', 'Alıcının göndericiyi kredi (pencere) ile sınırlaması.'],
+  ['h2c', 'TLS’siz (cleartext) HTTP/2.'],
+  ['HoL blocking', 'Baş-tıkanması: kuyruğun başı takılınca arkadakilerin beklemesi.'],
+  ['HPACK', 'HTTP/2’nin başlık sıkıştırma yöntemi.'],
+  ['inline_max', '8 KiB. Bundan büyük yük baş çerçevede değil, DATA gövdesinde gider.'],
+  ['JSON-RPC 2.0', 'JSON ile uzak prosedür çağrısı biçimi: method, params, id, result/error.'],
+  ['Kuyruk gecikmesi (tail latency)', 'p99 gibi yüksek yüzdelikler; en yavaş isteklerin deneyimi.'],
+  ['MessagePack', 'JSON veri modelinin ikili kodlaması.'],
+  ['Nagle / TCP_NODELAY', 'Küçük yazmaları biriktiren algoritma / onu kapatan soket seçeneği.'],
+  ['netem', 'Linux ağ emülatörü: gecikme, kayıp, hız sınırı.'],
+  ['Pipelining', 'Cevabı beklemeden ardışık istek göndermek.'],
+  ['Push akışı', 'Sunucunun kimse istemeden açtığı, TASK_UPDATE ile başlayan tek yönlü akış.'],
+  ['RST_STREAM', 'Akışı hata koduyla anında kesen çerçeve.'],
+  ['RTT', 'Gidiş-dönüş süresi.'],
+  ['SSE', 'Server-Sent Events: HTTP üstünde metin tabanlı, sunucudan istemciye olay akışı.'],
+  ['Açlık (starvation)', 'Düşük önceliğin hiç sıra alamaması.'],
+  ['Akış (stream) ve Akış ID', 'Bağlantı içindeki mantıksal kanal; ABP’de bir görev. ID 0 bağlantının kendisi, tek ID istemci, çift ID sunucu.'],
+  ['TCP_NOTSENT_LOWAT', 'Çekirdekte bekleyen gönderilmemiş veriye konan üst sınır; önceliğin işe yaraması için gerekli.'],
+  ['Throughput (iş hacmi)', 'Birim zamanda yapılan iş: msg/s, MB/s.'],
+  ['TLS', 'Şifreli ve kimliği doğrulanmış kanal.'],
+  ['TTFB', 'İlk bayta (ilk güncellemeye) kadar geçen süre.'],
+  ['Varint', 'Küçük sayıları az baytla yazan değişken uzunluklu tamsayı.'],
+  ['Pencere (window)', 'Göndericinin onay ya da kredi beklemeden gönderebileceği bayt miktarı.']
+];
+$('#glo').innerHTML = GLO.map(([t, d]) => `<tr><td><b>${esc(t)}</b></td><td>${esc(d)}</td></tr>`).join('');
+
+/* ---------- Copy buttons ---------- */
+document.querySelectorAll('pre.cp').forEach(p => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'copy'; b.textContent = 'Kopyala';
+  b.addEventListener('click', () => {
+    if (!navigator.clipboard) { b.textContent = 'Kopyalanamadı'; return; }
+    navigator.clipboard.writeText(p.textContent).then(() => { b.textContent = 'Kopyalandı'; setTimeout(() => { b.textContent = 'Kopyala'; }, 1500); }).catch(() => { b.textContent = 'Kopyalanamadı'; });
+  });
+  p.before(b);
+});
+}
+</script>
+</body>
+</html>
