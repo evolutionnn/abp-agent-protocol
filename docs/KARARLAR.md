@@ -29,4 +29,19 @@ Son güncelleme: 4 Aralık 2026
 
 | # | Karar | Gerekçe |
 |---|---|---|
-| K7 | **netem deneyleri Docker Desktop'ta koşar:** istemci ve sunucu iki ayrı konteynerde, `cap_add: [NET_ADMIN]`. | Planın ilk seçeneği (§4.8). **Henüz doğrulanmadı:** Docker Desktop çekirdeğinde `tc qdisc add ... netem` komutunun çalıştığı ilk iş olarak test edilmeli. Çalışmazsa yedek seçenek WSL2 Debian. |
+| K7 | **netem deneyleri Docker Desktop'ta koşar:** istemci ve sunucu iki ayrı konteynerde, `cap_add: [NET_ADMIN]`. | Planın ilk seçeneği (§4.8). **4 Aralık'ta doğrulandı** (aşağıya bakın). |
+
+### netem doğrulaması (4 Aralık 2026)
+
+Ortam: Windows 11, Docker Desktop 29.0.1, WSL2 çekirdeği 6.18.58.1. Çekirdekte `NET_SCH_NETEM`, `NET_SCH_TBF`, `NET_SCH_HTB` ve `IFB` modül olarak var ve yükleniyor. Test: aynı Docker ağında iki `alpine:3.20` konteyneri, `apk add iproute2`, netem her iki tarafın `eth0` çıkışında.
+
+| Ayar (her iki tarafta) | Beklenen | Ölçülen |
+|---|---|---|
+| netem yok | < 1 ms RTT | 0,12 ms ortalama RTT |
+| `netem delay 25ms loss 5% limit 100000` | 50 ms RTT; gidiş-dönüş kaybı 1 − 0,95² ≈ %9,75 | 50,26 ms ortalama RTT (min 50,13, max 51,06); 400 ping'de %10,5 kayıp |
+| `netem delay 25ms rate 20mbit limit 170` | 20 Mbit/s'nin biraz altında (TCP/IP başlıkları ve slow start) | 10 MiB alıcıda 4,58 s'de bitti: 18,3 Mbit/s |
+
+Notlar:
+- Kayıp yüzdesi **yön başına** uygulanıyor; plan da "X% her yönde" diyor (§4.8). Raporda böyle yazın.
+- Aktarım hızını **alıcı tarafta** ölçün. Gönderende ölçülen süre, veri çekirdeğin gönderme tamponuna girdiği anda biter ve hızı olduğundan yüksek gösterir (aynı testte 30 Mbit/s çıktı).
+- Bu makinede Docker Desktop'ın yapay zekâ özellikleri (`EnableDockerAI`, `EnableInference`) kapatıldı. Açıkken Docker, kendi oluşturduğu socket dosyasını silemediği için başlamıyordu ("The file cannot be accessed by the system"). Başka bir makinede aynı hata çıkarsa çözüm aynı.
