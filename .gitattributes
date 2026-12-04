@@ -1,0 +1,5 @@
+# Go code is always LF, so gofmt passes on Windows too (core.autocrlf=true
+# would otherwise check .go files out with CRLF).
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
