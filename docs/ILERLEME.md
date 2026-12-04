@@ -1,0 +1,128 @@
+# İlerleme günlüğü
+
+Bu dosya, projede her adımda ne yapıldığını, nasıl çalıştırılıp test edildiğini ve sırada ne olduğunu tutar. Her kod değişikliğiyle birlikte güncellenir. Kararlar için [KARARLAR.md](KARARLAR.md), protokolün bayt düzeyindeki tanımı için [../spec/PROTOCOL.md](../spec/PROTOCOL.md), genel plan için [../IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+
+## Durum özeti
+
+| Kilometre taşı | Hedef tarih | Durum |
+|---|---|---|
+| Adım 0: ilk gün sözleşmesi, netem doğrulaması | 4–5 Ara | ✅ Bitti |
+| M1: codec, HELLO, FIFO çoğullayıcı, baş + gövde, skills, HTTP tabanı | 6–9 Ara | ✅ Bitti (4 Ara): A ajanı B'den akışlı bir görevi ABP üzerinden alıyor |
+| M2: akış kontrolü, zamanlayıcı ve LOWAT, push, TLS; düzenek üç protokolü de çalıştırır | 10–12 Ara | ⏳ Başlamadı |
+| M3: tam deney matrisi | 14–18 Ara | ⏳ |
+| M4: son koşular, grafikler, kod dondurma | 19–20 Ara | ⏳ |
+
+## Adımlar
+
+### 1. Skills paketi — `agents/skills/` (4 Ara)
+
+Hem ABP hem HTTP sunucusunun çalıştırdığı ortak görev kodu. İki protokol aynı kodu çağırdığı için ölçümlerde tek fark protokol olur.
+
+- `echo`: isteğin verisini aynen geri döner (istek ve cevap aynı boy, K6).
+- `blob`: S baytlık deterministik veri döner (1 MB transfer, öncelik deneyleri).
+- `generate`: sahte LLM; N token'ı, ilki hemen, sonrakileri belirli aralıkla akıtır.
+- `progress`: yüzde ilerleme bildiren uzun görev (iptal demosu).
+- `MakePayload`: deterministik test verisi. Metin verisi yalnızca harf ve rakam içerir, JSON'da hiç kaçış karakteri gerekmez.
+- `Digest`: güncellemelerin SHA-256 özeti. Eşdeğerlik testleri ABP ve HTTP çıktısının aynı olduğunu bununla kanıtlar.
+
+Test: `go test ./agents/skills/`
+
+### 2. HTTP tabanı — `baseline/` (4 Ara)
+
+ABP'nin rakibi: bugünkü ajan protokollerinin (A2A, MCP) yaptığı gibi JSON-RPC 2.0 + SSE.
+
+- `POST /rpc`: tek cevaplı çağrı JSON döner; `Accept: text/event-stream` ile her güncelleme ayrı bir SSE olayı olur.
+- `GET /events`: sunucunun kendiliğinden mesaj gönderdiği uzun süreli SSE aboneliği (ABP push akışının karşılığı).
+- Üç mod: `h1` (HTTP/1.1, 6 bağlantılı havuz), `h2` (TLS üzerinden HTTP/2), `h2c` (şifresiz HTTP/2).
+- HTTP/2 ayarları ABP ile eşit: 16 KiB frame, 1 MiB akış ve 3 MiB bağlantı penceresi, 1024 eşzamanlı akış. `GODEBUG=http2debug=2` ile tel üzerinde doğrulandı.
+- İstemci açtığı TCP bağlantılarını sayar (h2 = 1, h1 ≤ 6 olmalı).
+- Eksik: codec ablasyonu için `application/msgpack` gövdeleri ve uzunluk önekli akış (6. deney).
+
+Çalıştırma:
+
+```sh
+go run ./baseline/cmd/http-agent-b -proto h1 -addr 127.0.0.1:9000
+```
+
+Test: `go test ./baseline/...` (dört modun hepsi: h1, h1+TLS, h2, h2c)
+
+### 3. İlk gün kararları — `docs/KARARLAR.md` (4 Ara)
+
+K1–K7: Go ile sıfırdan; doğrudan `main`'e push; hata kodları 0'dan sırayla; varsayılan öncelik 5; `Skill.Description()`; simetrik `echo`; netem için Docker Desktop.
+
+### 4. netem doğrulaması (4 Ara)
+
+Docker Desktop (WSL2 çekirdeği 6.18) üzerinde iki konteyner arasında ölçüldü: 25 ms + 25 ms gecikme → 50,26 ms RTT; yön başına %5 kayıp → %10,5 gidiş-dönüş kaybı; 20 Mbit/s sınırı → 18,3 Mbit/s. Ayrıntılar ve komutlar KARARLAR.md'de (K7).
+
+Not: Bu makinede Docker Desktop'ın yapay zekâ özellikleri kapatıldı. Docker zorla kapatılırsa bir sonraki açılışta "The file cannot be accessed by the system" hatası çıkıyor; Docker'ı görev çubuğundan "Quit Docker Desktop" ile kapatın.
+
+### 5. Frame kodlayıcı — `frame/` (4 Ara)
+
+ABP'nin tel formatı; bağlantı durumu tutmaz.
+
+- 11 baytlık başlık: sürüm, ayrılmış bit ve boyut kontrolü yük okunmadan önce yapılır (bozuk bir başlık 4 GB bellek ayırtamaz).
+- HELLO'nun sabit düzeni ve kuralları; kontrol frame'leri (CANCEL, RST_STREAM, PING, WINDOW_UPDATE, ERROR, GOAWAY).
+- `ReadFrame`, `WriteFrame` (frame başına tek `Write`), `AppendFrame`.
+- TASK_REQUEST, TASK_UPDATE, CAPABILITIES yapıları; hata kodları (K3), varsayılan öncelik (K4).
+
+Test: `go test ./frame/` — 9 golden vector (elle hesaplanmış baytlar), hatalı girdi testleri, 3 fuzz hedefi.
+
+### 6. Codec — `codec/` (4 Ara)
+
+- MessagePack (varsayılan): yapılar dizi olarak kodlanır, alan adları tele gitmez; tamsayılar en küçük biçimde.
+- JSON: alan adlı nesneler, HTTP tabanıyla aynı; 6. deneydeki karşılaştırma için.
+- Tek token'lık güncelleme: MessagePack 13 bayt, JSON 40 bayt.
+- 8 KiB'lık en kötü durum (ikili veri, JSON'da base64) bile 16 KiB'lık tek frame'e sığar.
+
+Test: `go test ./codec/`
+
+### 7. Bağlantı katmanı — `abp/` (4 Ara, M1)
+
+ABP'nin frame'leri gerçek bir TCP bağlantısı üzerinden gönderip aldığı kısım.
+
+- **Goroutine düzeni (plan §4.3):** bağlantı başına bir okuyucu (yavaş bir akış yüzünden asla beklemez), bir yazıcı (FIFO kuyruk; kuyruk boşalınca flush eder), sunucuda her görev için bir goroutine.
+- **El sıkışma:** istemci HELLO'yu gönderir ve sunucuyu beklemeden ilk görevi yollar (pipelining), yani ek gidiş-dönüş yok. Sunucu HELLO+ACK ve CAPABILITIES ile cevap verir. Sunucu 10 saniye içinde HELLO gelmezse bağlantıyı kapatır.
+- **Akışlar:** istemci tek numaralı akış açar; numaralar karşıya artan sırada ulaşır. 8 KiB'tan büyük veri DATA gövdesi olarak 16 KiB'lık parçalarla gider, END_STREAM son frame'dedir.
+- **max_streams:** sunucu sınırı aşan görevi `RST_STREAM(REFUSED_STREAM)` ile reddeder; istemci sınırı aşmamak için bekler (sunucunun HELLO'su gelene kadar sınır 100).
+- **İptal:** `Call.Cancel` CANCEL gönderir (görev durur, `ERROR(CANCELLED)` ile biter); context iptali `RST_STREAM(CANCELLED)` gönderir. İkisinde de bağlantı yaşamaya devam eder.
+- **Hatalar:** bilinmeyen skill `ERROR(UNKNOWN_SKILL)`, geçersiz parametre `ERROR(INTERNAL)` + mesaj, protokol ihlalleri bağlantı düzeyinde `ERROR` + kapanış. Ayrıntılar `spec/PROTOCOL.md`'de.
+- **TLS:** `Config.TLS` ile istemci; sunucu `tls.NewListener` ile.
+- **Henüz yok (M2):** akış kontrolü (WINDOW_UPDATE doğrulanıyor ama uygulanmıyor), öncelik zamanlayıcısı (öncelik tele yazılıyor ama sıra hâlâ FIFO), push akışları, sunucunun açtığı görevler, reddedilen akışın otomatik tekrar denenmesi.
+- `agents/abpskills`: skills paketini ABP sunucusuna bağlar ve ABP üzerinden çağırır (HTTP tabanındaki JSON-RPC'nin karşılığı).
+
+Test: `go test -race ./abp/` — iki codec ile el sıkışma ve yetenek keşfi; tüm skill'lerde eşdeğerlik (1 MiB veri iki yönde de gövde olarak); tek bağlantıda 300 eşzamanlı görev (sunucu sınırı 100 ve 1024); iptal; akış hataları; PING; TLS; sunucu kapanınca çağrıların hata alması ve goroutine'lerin kapanması; ham frame'lerle pipelining ve protokol ihlalleri (yanlış sürüm, ilk frame HELLO değil, bilinmeyen codec, büyük frame, azalan akış numarası, gövdesiz DATA, max_streams aşımı). Race detector ile 10 tekrar temiz.
+
+Testlerin bulduğu iki hata düzeltildi: eşzamanlı çağrılarda akış numaraları kuyruğa sırasız girebiliyordu (sunucu bunu protokol ihlali sayıp bağlantıyı kapatıyordu), ve sunucu bitmiş bir akışı max_streams sayımından geç düşüyordu (istemci yeni akış açınca haksız yere reddediliyordu).
+
+### 8. Demo ajanlar — `agents/cmd/agent-a`, `agents/cmd/agent-b` (4 Ara)
+
+```sh
+go run ./agents/cmd/agent-b -addr 127.0.0.1:7000
+go run ./agents/cmd/agent-a -addr 127.0.0.1:7000
+```
+
+Demo adımları (plan §4.4): bağlan ve yetenekleri yazdır; düşük öncelikli 1 MiB `blob` ile yüksek öncelikli `generate`'i aynı bağlantıda aynı anda başlat; (push, M2); bir `progress` görevini iptal et. Bu makinedeki örnek çıktıdan:
+
+```
+[    6.6 ms] HELLO+ACK from "agent-b": max_frame_size 16384, max_streams 1024, codec msgpack
+[    7.8 ms] PING round trip 575.3µs
+[   20.6 ms] generate <- token  1 "stream "
+[   27.5 ms] blob     <- 1048576 bytes received
+[   41.2 ms] generate <- token  2 "latency "
+...
+[  713.2 ms] progress -> CANCEL
+[  713.8 ms] progress ended by agent-b: CANCELLED (cancelled)
+```
+
+Not: Yerel bağlantıda 1 MiB 7 ms'de geçtiği için öncelik farkı burada görünmüyor. Farkı göstermek için M2'deki zamanlayıcı ve netem ile sınırlanmış bir bağlantı (ör. 20 Mbit/s) gerekiyor; sunum demosu öyle koşmalı.
+
+## Sırada
+
+1. Benchmark aracının iskeleti (`bench/`): önce HTTP, sonra ABP.
+2. M2: akış kontrolü, öncelik zamanlayıcısı ve LOWAT, push akışları; demo 3. adım.
+3. HTTP tabanında codec ablasyonu uçları (6. deney).
+
+## Bu makinede bilinen sorunlar
+
+- C: diski 4 Aralık'ta doldu (0,13 GB). Postman, eski bir proje ve Docker derleme önbelleği silinip Docker'ın disk dosyası sıkıştırılınca 7,7 GB boş yer açıldı. Docker'ın disk dosyası (`docker_data.vhdx`) içinden bir şey silinince kendiliğinden küçülmüyor.
+- `-race` testleri cgo ister; bu makinede `C:\mingw64` var.

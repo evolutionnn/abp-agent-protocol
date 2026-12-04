@@ -4,7 +4,7 @@ A proposal for a multiplexed binary protocol over TCP, designed for agent-to-age
 
 > **Project:** CSE 476  
 > **Layer:** Application layer over TCP  
-> **Status:** Project proposal / implementation in progress
+> **Status:** Implementation in progress (milestone M1). See [Implementation status](#implementation-status).
 
 ## Motivation
 
@@ -20,7 +20,7 @@ ABP runs over one persistent TCP connection. Its fixed 11-byte frame header is f
 | Stream ID | 4 bytes |
 | Payload length | 4 bytes |
 
-Payloads are planned to use a compact encoding such as varints or MessagePack.
+Task payloads are encoded with MessagePack (as arrays, so field names never go on the wire), or with JSON for comparison. The full wire format is in [spec/PROTOCOL.md](spec/PROTOCOL.md).
 
 ## Design goals
 
@@ -30,16 +30,79 @@ Payloads are planned to use a compact encoding such as varints or MessagePack.
 - **Flow control and priority:** Use per-stream credit windows and bounded data frames (for example, 16 KiB) so control frames can be scheduled between data frames.
 - **Compact framing:** Reduce framing and encoding overhead compared with text headers and JSON.
 
-Planned frame types include `HELLO`, `CAPABILITIES`, `TASK_REQUEST`, `TASK_UPDATE`, `DATA`, `CANCEL`/`RST_STREAM`, `PING`, `WINDOW_UPDATE`, and `ERROR`.
+Frame types: `HELLO`, `CAPABILITIES`, `TASK_REQUEST`, `TASK_UPDATE`, `DATA`, `CANCEL`, `RST_STREAM`, `PING`, `WINDOW_UPDATE`, `ERROR`, and optionally `GOAWAY`.
 
 > Multiplexing over one TCP connection does **not** eliminate TCP-level head-of-line blocking under packet loss. This limitation will be measured and discussed in the evaluation.
 
-## Planned deliverables
+## Implementation status
 
-- ABP reference library (Python `asyncio` or Go): frame codec, stream multiplexer, scheduler, flow control, and client/server API.
-- Two demo agents exchanging a task request and streamed partial responses.
-- Equivalent HTTP/1.1 and HTTP/2 + JSON baselines using the same workloads.
-- Benchmark harness, automated measurements, plots, unit tests, and a written protocol specification.
+The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); team decisions are in [docs/KARARLAR.md](docs/KARARLAR.md); a step-by-step progress log (Turkish) is in [docs/ILERLEME.md](docs/ILERLEME.md).
+
+| Part | Package | Status |
+| --- | --- | --- |
+| Protocol specification with golden vectors | [`spec/PROTOCOL.md`](spec/PROTOCOL.md) | Done for v1 framing; flow control and push marked M2 |
+| Frame codec: header, HELLO, control frames | [`frame/`](frame/) | Done, with golden-vector and fuzz tests |
+| Payload codecs: MessagePack and JSON | [`codec/`](codec/) | Done |
+| Shared skills: `echo`, `blob`, `generate`, `progress` | [`agents/skills/`](agents/skills/) | Done |
+| HTTP/1.1, HTTP/2 and h2c baseline (JSON-RPC 2.0 + SSE) | [`baseline/`](baseline/) | Done; codec-ablation endpoints pending |
+| Connection runtime: handshake with pipelining, task streams, head + body, CANCEL/RST_STREAM, PING, TLS, FIFO writer | [`abp/`](abp/) | Done (M1) |
+| Flow control, priority scheduler, push streams, server-initiated tasks | `abp/` | Planned (M2) |
+| Demo agents A and B | [`agents/cmd/`](agents/cmd/) | Done for M1 (push step arrives with M2) |
+| Benchmark harness, netem scripts, plots | `bench/`, `analysis/` | Planned; netem verified on Docker Desktop |
+
+## Repository layout
+
+```
+spec/PROTOCOL.md        the written protocol specification
+frame/                  11-byte header, HELLO, control frames, payload structs
+codec/                  MessagePack and JSON payload encoding
+abp/                    connection runtime: Dial, Server, Call, handlers
+agents/skills/          protocol-agnostic skills shared by ABP and HTTP
+agents/abpskills/       serves and calls those skills over ABP
+agents/cmd/agent-a/     ABP client agent: the live demo
+agents/cmd/agent-b/     ABP server agent
+baseline/               HTTP baseline: httpconf, jsonrpc, httpserver, httpclient
+baseline/cmd/http-agent-b/   runnable HTTP baseline server
+internal/tlsutil/       the self-signed certificate shared by all protocols
+docs/                   decisions, progress log, learning guide (Turkish)
+```
+
+## Getting started
+
+Requirements: Go 1.24 or newer. Docker is only needed for the network-emulation experiments.
+
+```sh
+go test ./...            # unit and integration tests
+go test -race ./...      # the same with the race detector (needs cgo)
+go vet ./...
+```
+
+Run the ABP demo: agent B serves the skills, agent A connects, discovers them, runs a 1 MiB blob and a token stream at the same time on one connection, and cancels a long task:
+
+```sh
+go run ./agents/cmd/agent-b -addr 127.0.0.1:7000
+go run ./agents/cmd/agent-a -addr 127.0.0.1:7000     # in a second terminal
+```
+
+`agent-b -tls -cert-out cert.pem` serves over TLS; `agent-a -tls-cert cert.pem` connects to it. `-codec json` switches either side to JSON.
+
+Run the HTTP baseline server and call it:
+
+```sh
+go run ./baseline/cmd/http-agent-b -proto h1 -addr 127.0.0.1:9000
+curl -N -H "Accept: text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tasks/generate","params":{"tokens":5,"token_delay_ms":100}}' \
+  http://127.0.0.1:9000/rpc
+```
+
+`-proto h2` serves HTTP/2 over TLS with a self-signed certificate (`-cert-out cert.pem` writes it for clients); `-proto h2c` serves cleartext HTTP/2.
+
+Fuzz the frame decoder (each target for 30 seconds):
+
+```sh
+go test ./frame -run '^$' -fuzz '^FuzzReadFrame$' -fuzztime 30s
+go test ./frame -run '^$' -fuzz '^FuzzHello$' -fuzztime 30s
+```
 
 ## Evaluation plan
 
