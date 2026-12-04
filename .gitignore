@@ -1,0 +1,18 @@
+# Binaries
+/bin/
+*.exe
+*.test
+*.out
+
+# Benchmark output (raw results are large; publish them as release assets)
+bench/results/
+
+# Python (analysis/)
+__pycache__/
+.venv/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
