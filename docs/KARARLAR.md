@@ -29,7 +29,7 @@ Son güncelleme: 4 Aralık 2026
 
 | # | Karar | Gerekçe |
 |---|---|---|
-| K7 | **netem deneyleri Docker Desktop'ta koşar:** istemci ve sunucu iki ayrı konteynerde, `cap_add: [NET_ADMIN]`. | Planın ilk seçeneği (§4.8). **4 Aralık'ta doğrulandı** (aşağıya bakın). |
+| K7 | **netem deneyleri Docker Desktop'ta koşar:** istemci ve sunucu iki ayrı konteynerde, `cap_add: [NET_ADMIN]`. Ortam repoda: `bench/netem/` (5 Aralık). | Planın ilk seçeneği (§4.8). **4 Aralık'ta doğrulandı** (aşağıya bakın). |
 
 ### netem doğrulaması (4 Aralık 2026)
 

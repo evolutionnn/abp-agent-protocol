@@ -1,0 +1,34 @@
+# Two containers on one bridge network: "server" runs the server under test,
+# "client" runs the client or benchmark. netem is applied on the egress of
+# both, so a configured RTT is split evenly between the two directions
+# (IMPLEMENTATION_PLAN.md §4.8).
+#
+#   docker compose -f bench/netem/docker-compose.yml up -d --build
+#   sh bench/netem/link.sh set 50 1       # 50 ms RTT, 1 % loss per direction
+#   sh bench/netem/link.sh check
+#   docker compose -f bench/netem/docker-compose.yml down
+
+name: abp-bench
+
+x-node: &node
+  image: abp-bench:latest
+  cap_add: [NET_ADMIN] # needed for tc
+  networks: [benchnet]
+  init: true
+
+services:
+  server:
+    <<: *node
+    build:
+      context: ../..
+      dockerfile: bench/netem/Dockerfile
+    hostname: server
+
+  client:
+    <<: *node
+    hostname: client
+    depends_on: [server]
+
+networks:
+  benchnet:
+    driver: bridge

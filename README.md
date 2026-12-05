@@ -48,7 +48,8 @@ The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATI
 | Connection runtime: handshake with pipelining, task streams, head + body, CANCEL/RST_STREAM, PING, TLS, FIFO writer | [`abp/`](abp/) | Done (M1) |
 | Flow control, priority scheduler, push streams, server-initiated tasks | `abp/` | Planned (M2) |
 | Demo agents A and B | [`agents/cmd/`](agents/cmd/) | Done for M1 (push step arrives with M2) |
-| Benchmark harness, netem scripts, plots | `bench/`, `analysis/` | Planned; netem verified on Docker Desktop |
+| Network emulation: Docker image, compose file, `netem.sh`, `link.sh` | [`bench/netem/`](bench/netem/) | Done |
+| Benchmark harness, experiment matrix, plots | `bench/`, `analysis/` | Planned |
 
 ## Repository layout
 
@@ -64,6 +65,7 @@ agents/cmd/agent-b/     ABP server agent
 baseline/               HTTP baseline: httpconf, jsonrpc, httpserver, httpclient
 baseline/cmd/http-agent-b/   runnable HTTP baseline server
 internal/tlsutil/       the self-signed certificate shared by all protocols
+bench/netem/            Docker containers and tc-netem scripts for the network experiments
 docs/                   decisions, progress log, learning guide (Turkish)
 ```
 
@@ -96,6 +98,14 @@ curl -N -H "Accept: text/event-stream" \
 ```
 
 `-proto h2` serves HTTP/2 over TLS with a self-signed certificate (`-cert-out cert.pem` writes it for clients); `-proto h2c` serves cleartext HTTP/2.
+
+Emulate a slow, lossy network between two containers (needs Docker; details in [bench/netem/README.md](bench/netem/README.md)):
+
+```sh
+docker compose -f bench/netem/docker-compose.yml up -d --build
+sh bench/netem/link.sh set 50 1      # 50 ms RTT, 1 % loss per direction
+sh bench/netem/link.sh check
+```
 
 Fuzz the frame decoder (each target for 30 seconds):
 

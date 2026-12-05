@@ -3,3 +3,9 @@
 *.go text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+
+# Shell scripts and Docker files run inside Linux containers, where a CRLF
+# line ending breaks them ("/bin/sh^M: not found").
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf

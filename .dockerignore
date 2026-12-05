@@ -1,0 +1,9 @@
+# Keep the Docker build context small: the image needs only the Go sources
+# and bench/netem/netem.sh.
+.git
+docs
+spec
+analysis
+bench/results
+**/*.md
+*.pdf

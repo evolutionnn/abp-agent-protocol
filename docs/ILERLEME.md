@@ -116,9 +116,45 @@ Demo adımları (plan §4.4): bağlan ve yetenekleri yazdır; düşük öncelikl
 
 Not: Yerel bağlantıda 1 MiB 7 ms'de geçtiği için öncelik farkı burada görünmüyor. Farkı göstermek için M2'deki zamanlayıcı ve netem ile sınırlanmış bir bağlantı (ör. 20 Mbit/s) gerekiyor; sunum demosu öyle koşmalı.
 
+### 9. Ağ emülasyonu ortamı — `bench/netem/` (5 Ara)
+
+4 Aralık'taki elle yapılan netem testinin repoya girmiş, herkesin tek komutla kurabileceği hali. Ayrıntılar: [../bench/netem/README.md](../bench/netem/README.md).
+
+- `Dockerfile`: ABP ajanlarını ve HTTP sunucusunu derleyip `tc`, `ping` ve `iperf3` içeren bir Alpine imajına koyar.
+- `docker-compose.yml`: `server` ve `client` konteynerleri, aynı Docker ağında, `NET_ADMIN` yetkisiyle.
+- `netem.sh` (konteynerin içinde): `set <rtt_ms> <kayıp_%> [hız_mbit]`, `clear`, `show`. RTT'nin yarısını kendi çıkışına ekler; kuyruk boyunu (`limit`) plana göre hesaplar (hız yoksa 100 000, varsa ~2 × BDP).
+- `link.sh` (bilgisayarda): `netem.sh`'yi iki konteynerde birden çalıştırır; `check` ile ping ve iperf3 ölçümü yapar.
+- `.gitattributes`: `.sh`, `Dockerfile` ve `.yml` dosyaları LF satır sonuyla açılır; Windows'ta CRLF olursa konteynerde çalışmazlar.
+
+```sh
+docker compose -f bench/netem/docker-compose.yml up -d --build
+sh bench/netem/link.sh set 50 1
+sh bench/netem/link.sh check
+```
+
+Docker yalnızca ağ deneylerini (3, 4, 5) koşturacak kişiye gerekir; kod yazmak ve test etmek için Go yeterli.
+
+Bu makinede doğrulandı (5 Ara):
+
+| Ayar | ping (200 paket) | iperf3 (alıcı) |
+|---|---|---|
+| netem yok | 0,087 ms, %0 kayıp | 25,5 Gbit/s |
+| `set 50 1` | 50,24 ms, %2 kayıp | 2,9 Mbit/s (kayıp TCP'yi yavaşlatıyor) |
+| `set 50 0 20` | 50,30 ms, %0 kayıp, limit 167 paket | 18,4 Mbit/s |
+
+**M1'in ölçülen eksiği:** ABP demosu 50 ms / 20 Mbit/s bağlantı üzerinden çalıştırıldığında, yüksek öncelikli `generate`'in ilk token'ı 51 ms'de geldi, ama 2–10. token'lar düşük öncelikli 1 MiB `blob`'un arkasında bekleyip **556 ms sonra hep birlikte** geldi. M1 yazıcısı FIFO olduğu için öncelik dikkate alınmıyor; bu, M2'deki öncelik zamanlayıcısının çözeceği uygulama düzeyindeki baş-tıkanmasının (HoL) ta kendisi. M2'den sonra aynı ölçüm tekrarlanıp karşılaştırılmalı (sunum için iyi bir "önce/sonra" grafiği).
+
+```
+[  204.2 ms] generate <- token  1 "stream "
+[  760.6 ms] generate <- token  2 "latency "
+...
+[  760.6 ms] generate <- token 10 "of "
+[  760.6 ms] blob     <- 1048576 bytes received
+```
+
 ## Sırada
 
-1. Benchmark aracının iskeleti (`bench/`): önce HTTP, sonra ABP.
+1. Benchmark aracının iskeleti (`bench/`): önce HTTP, sonra ABP; Docker imajına eklenecek.
 2. M2: akış kontrolü, öncelik zamanlayıcısı ve LOWAT, push akışları; demo 3. adım.
 3. HTTP tabanında codec ablasyonu uçları (6. deney).
 
