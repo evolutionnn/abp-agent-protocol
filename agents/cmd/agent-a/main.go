@@ -7,7 +7,8 @@
 //  1. connects and prints agent-b's HELLO and capabilities;
 //  2. starts a low-priority 1 MiB blob and a high-priority generate at the
 //     same time, on the same connection, and prints when each piece arrives;
-//  3. (push streams arrive in M2);
+//  3. asks for a build; agent-b later pushes "artifact ready" on a stream
+//     agent-a never opened;
 //  4. starts a progress task and cancels it.
 package main
 
@@ -58,7 +59,24 @@ func run(addr, codecName, certFile string, blobSize, tokens int) error {
 	if codecName == "json" {
 		cd = frame.CodecJSON
 	}
-	cfg := abp.Config{AgentID: "agent-a", Codec: cd}
+	pushes := make(chan string, 4)
+	// The benchmark windows (1 MiB per stream, 3 MiB per connection), as in
+	// agent-b: with the 64 KiB defaults a 50 ms RTT would cap one stream at
+	// about 1.3 MB/s (§2.5).
+	cfg := abp.BenchConfig("agent-a", cd)
+	cfg.OnPush = func(ctx context.Context, p *abp.PushStream) {
+		for {
+			u, err := p.Recv(ctx)
+			if err != nil {
+				return
+			}
+			say("push     <- stream %d (about task %d): %q", p.StreamID(), u.RelatedStream, u.Data)
+			if u.Final {
+				pushes <- string(u.Data)
+				return
+			}
+		}
+	}
 	if certFile != "" {
 		pem, err := os.ReadFile(certFile)
 		if err != nil {
@@ -127,18 +145,32 @@ func run(addr, codecName, certFile string, blobSize, tokens int) error {
 	}()
 	wg.Wait()
 
-	// 3. Push.
+	// 3. Push: agent-b opens a stream that agent-a never asked for.
 	fmt.Println()
-	fmt.Println("== 3. Push from agent-b: arrives with M2")
+	fmt.Println("== 3. Push: agent-b announces an artifact nobody asked for")
+	fp, body := abpskills.ToFrame(skills.Params{})
+	bcall, err := c.Call(ctx, "build", fp, body)
+	if err != nil {
+		return err
+	}
+	if u, err := bcall.Recv(); err == nil {
+		say("build    <- task %d: %q", bcall.StreamID(), u.Data)
+	}
+	select {
+	case <-pushes:
+	case <-time.After(5 * time.Second):
+		say("no push arrived")
+	}
 
 	// 4. Cancel a long task.
 	fmt.Println()
 	fmt.Println("== 4. Start a progress task and cancel it")
-	fp, body := abpskills.ToFrame(skills.Params{Steps: 100, StepDelayMS: 50})
+	fp, body = abpskills.ToFrame(skills.Params{Steps: 100, StepDelayMS: 50})
 	call, err := c.Call(ctx, "progress", fp, body)
 	if err != nil {
 		return err
 	}
+	cancelled := false
 	for {
 		u, err := call.Recv()
 		if err != nil {
@@ -151,7 +183,8 @@ func run(addr, codecName, certFile string, blobSize, tokens int) error {
 			break
 		}
 		say("progress <- %d%%", u.Progress)
-		if u.Progress >= 10 {
+		if u.Progress >= 10 && !cancelled {
+			cancelled = true
 			say("progress -> CANCEL")
 			call.Cancel("user aborted")
 		}

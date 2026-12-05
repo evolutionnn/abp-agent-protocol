@@ -18,8 +18,12 @@ import (
 // Dial, the server creates one per accepted connection.
 //
 // Goroutines (§4.3): one reader runs the ReadFrame loop and never blocks on
-// a slow stream; one writer drains the send queue; each server task runs its
-// handler in its own goroutine.
+// a slow stream; one writer asks the scheduler for the next frame; each
+// server task and each received push runs in its own goroutine.
+//
+// Locks: mu guards the stream table, the handshake state and receive-side
+// credit; wmu guards the scheduler and send-side credit. Lock order: mu
+// before wmu. Nothing that holds wmu takes mu.
 type Conn struct {
 	nc       net.Conn
 	cfg      Config
@@ -42,25 +46,11 @@ type Conn struct {
 	pings      map[[frame.PingLen]byte]chan struct{}
 	pingSeq    uint64
 	err        error
+	rc         recvCredit // receive-side connection window (flow.go)
 
-	// Lock order: mu before wmu. Nothing holding wmu takes mu.
-	wmu     sync.Mutex
-	wcond   *sync.Cond
-	queue   []outFrame
-	wclosed bool
-	werr    error // why the queue closed
+	sched // writer and scheduler state, guarded by wmu (sched.go)
 
 	done chan struct{} // closed when both loops have exited
-}
-
-// outFrame is a frame waiting for the writer. If done is not nil, the writer
-// reports there when the frame has been written (or dropped).
-type outFrame struct {
-	typ     frame.Type
-	flags   frame.Flags
-	stream  uint32
-	payload []byte
-	done    chan error
 }
 
 func newConn(nc net.Conn, cfg Config, isClient bool, srv *Server) (*Conn, error) {
@@ -83,15 +73,17 @@ func newConn(nc net.Conn, cfg Config, isClient bool, srv *Server) (*Conn, error)
 		capsReady: make(chan struct{}),
 		pings:     make(map[[frame.PingLen]byte]chan struct{}),
 		done:      make(chan struct{}),
+		rc:        recvCredit{avail: int64(cfg.ConnWindow)},
 	}
 	c.cond = sync.NewCond(&c.mu)
-	c.wcond = sync.NewCond(&c.wmu)
 	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.initSched()
+	setNotSentLowat(nc, cfg.NotSentLowat)
 	if isClient {
 		c.nextID = 1
 		// The client speaks first and may pipeline requests right after
 		// its HELLO, without waiting for the server's (§3.3).
-		c.enqueue(outFrame{typ: frame.TypeHello, payload: hello.AppendTo(nil)})
+		c.sendControl(frame.TypeHello, 0, 0, hello.AppendTo(nil))
 	} else {
 		c.nextID = 2
 		nc.SetReadDeadline(time.Now().Add(cfg.HandshakeTimeout))
@@ -114,6 +106,9 @@ func (c *Conn) Close() error {
 // Done is closed when the connection has ended and its goroutines have
 // exited.
 func (c *Conn) Done() <-chan struct{} { return c.done }
+
+// Context is cancelled when the connection ends.
+func (c *Conn) Context() context.Context { return c.ctx }
 
 // Err returns why the connection ended, or nil while it is open.
 func (c *Conn) Err() error {
@@ -172,7 +167,7 @@ func (c *Conn) Ping(ctx context.Context) (time.Duration, error) {
 		c.mu.Unlock()
 	}()
 	start := time.Now()
-	if err := c.enqueue(outFrame{typ: frame.TypePing, payload: data[:]}); err != nil {
+	if err := c.sendControl(frame.TypePing, 0, 0, data[:]); err != nil {
 		return 0, err
 	}
 	select {
@@ -191,8 +186,8 @@ func (c *Conn) broadcast() {
 	c.mu.Unlock()
 }
 
-// peerMaxFrame is the largest frame the peer accepts: the default until its
-// HELLO arrives. Callers hold c.mu.
+// peerMaxFrameLocked is the largest frame the peer accepts: the default
+// until its HELLO arrives. Callers hold c.mu.
 func (c *Conn) peerMaxFrameLocked() uint32 {
 	if c.peer == nil {
 		return frame.DefaultMaxFrameSize
@@ -206,80 +201,9 @@ func (c *Conn) peerMaxFrame() uint32 {
 	return c.peerMaxFrameLocked()
 }
 
-// ---------------------------------------------------------------- writer
-
-// enqueue adds a frame to the FIFO send queue.
-func (c *Conn) enqueue(fs ...outFrame) error {
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	if c.wclosed {
-		return c.werr
-	}
-	c.queue = append(c.queue, fs...)
-	c.wcond.Signal()
-	return nil
-}
-
-// writeLoop writes queued frames in order. The bufio.Writer holds about one
-// frame, so a 16 KiB frame goes to the kernel in one write, and small frames
-// coalesce. It flushes whenever the queue runs empty (§4.3).
-func (c *Conn) writeLoop() {
-	defer c.nc.Close()
-	bw := bufio.NewWriterSize(c.nc, frame.HeaderLen+int(frame.DefaultMaxFrameSize))
-	var hdr [frame.HeaderLen]byte
-	for {
-		c.wmu.Lock()
-		for len(c.queue) == 0 && !c.wclosed {
-			c.wcond.Wait()
-		}
-		if len(c.queue) == 0 {
-			c.wmu.Unlock()
-			bw.Flush()
-			return
-		}
-		f := c.queue[0]
-		c.queue[0] = outFrame{}
-		c.queue = c.queue[1:]
-		if len(c.queue) == 0 {
-			c.queue = nil
-		}
-		more := len(c.queue) > 0
-		c.wmu.Unlock()
-
-		h := frame.Header{Version: frame.Version, Type: f.typ, Flags: f.flags, StreamID: f.stream, Length: uint32(len(f.payload))}
-		_, err := bw.Write(h.AppendTo(hdr[:0]))
-		if err == nil {
-			_, err = bw.Write(f.payload)
-		}
-		if err == nil && !more {
-			err = bw.Flush()
-		}
-		if f.done != nil {
-			f.done <- err
-		}
-		if err != nil {
-			c.shutdown(err, nil)
-			c.drainQueue()
-			return
-		}
-	}
-}
-
-func (c *Conn) drainQueue() {
-	c.wmu.Lock()
-	q := c.queue
-	c.queue = nil
-	c.wmu.Unlock()
-	for _, f := range q {
-		if f.done != nil {
-			f.done <- ErrClosed
-		}
-	}
-}
-
-// shutdown ends the connection once. If errFrame is set (an ERROR we detected),
-// it replaces whatever was still queued and is written before the socket
-// closes.
+// shutdown ends the connection once. If errFrame is set (an ERROR we
+// detected), it replaces everything still queued and is written before the
+// socket closes.
 func (c *Conn) shutdown(err error, errFrame *outFrame) {
 	c.mu.Lock()
 	if c.err != nil {
@@ -296,22 +220,8 @@ func (c *Conn) shutdown(err error, errFrame *outFrame) {
 	for _, s := range streams {
 		s.fail(err)
 	}
+	c.closeSched(err, errFrame)
 
-	c.wmu.Lock()
-	dropped := c.queue
-	c.queue = nil
-	if errFrame != nil {
-		c.queue = []outFrame{*errFrame}
-	}
-	c.wclosed = true
-	c.werr = err
-	c.wcond.Broadcast()
-	c.wmu.Unlock()
-	for _, f := range dropped {
-		if f.done != nil {
-			f.done <- ErrClosed
-		}
-	}
 	// Bound the time spent writing the final ERROR to a dead peer. Without
 	// one, close at once so the reader unblocks too.
 	if errFrame != nil {
@@ -354,7 +264,7 @@ func (c *Conn) readLoop() {
 }
 
 // handle processes one frame. A returned *frame.Error ends the connection
-// with that code; stream-level problems are handled here with RST_STREAM.
+// with that code; stream-level problems are answered with RST_STREAM.
 func (c *Conn) handle(h frame.Header, p []byte) error {
 	c.mu.Lock()
 	gotHello := c.peer != nil
@@ -384,10 +294,14 @@ func (c *Conn) handle(h frame.Header, p []byte) error {
 			c.mu.Unlock()
 			return nil
 		}
-		return c.ignoreClosed(c.enqueue(outFrame{typ: frame.TypePing, flags: frame.FlagAck, payload: data[:]}))
+		c.sendControl(frame.TypePing, frame.FlagAck, 0, data[:])
+		return nil
 	case frame.TypeWindowUpdate:
-		_, err := frame.ParseWindowUpdate(p) // flow control arrives in M2
-		return err
+		inc, err := frame.ParseWindowUpdate(p)
+		if err != nil {
+			return err
+		}
+		return c.onWindowUpdate(h.StreamID, inc)
 	case frame.TypeError:
 		code, msg, err := frame.ParseError(p)
 		if err != nil {
@@ -435,15 +349,6 @@ func (c *Conn) handle(h frame.Header, p []byte) error {
 	return nil // unknown frame types are ignored
 }
 
-// ignoreClosed drops the error of a send that failed only because the
-// connection is going away; the reader will notice on its own.
-func (c *Conn) ignoreClosed(err error) error {
-	if err != nil && c.ctx.Err() != nil {
-		return nil
-	}
-	return err
-}
-
 func (c *Conn) onHello(h frame.Header, p []byte) error {
 	hello, err := frame.ParseHello(p)
 	if err != nil {
@@ -465,6 +370,9 @@ func (c *Conn) onHello(h frame.Header, p []byte) error {
 	}
 	c.peer = &hello
 	c.recv = recv
+	// HELLO only raises the defaults; add the difference to every send
+	// window already in use (§3.3).
+	c.applyPeerHelloLocked(hello)
 	c.cond.Broadcast()
 	c.mu.Unlock()
 
@@ -476,10 +384,9 @@ func (c *Conn) onHello(h frame.Header, p []byte) error {
 	if err != nil {
 		return err
 	}
-	return c.ignoreClosed(c.enqueue(
-		outFrame{typ: frame.TypeHello, flags: frame.FlagAck, payload: c.cfg.hello().AppendTo(nil)},
-		outFrame{typ: frame.TypeCapabilities, payload: caps},
-	))
+	c.sendControl(frame.TypeHello, frame.FlagAck, 0, c.cfg.hello().AppendTo(nil))
+	c.sendControl(frame.TypeCapabilities, 0, 0, caps)
+	return nil
 }
 
 func (c *Conn) onCapabilities(p []byte) error {
@@ -491,15 +398,14 @@ func (c *Conn) onCapabilities(p []byte) error {
 		return err
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	select {
 	case <-c.capsReady:
-		c.mu.Unlock()
 		return &frame.Error{Code: frame.ErrProtocol, Msg: "second CAPABILITIES"}
 	default:
 	}
 	c.caps = caps.Skills
 	close(c.capsReady)
-	c.mu.Unlock()
 	return nil
 }
 
@@ -518,43 +424,47 @@ func (c *Conn) stream(id uint32) *stream {
 // peerOpened reports whether a stream ID belongs to the peer.
 func (c *Conn) peerOpened(id uint32) bool { return frame.ClientInitiated(id) != c.isClient }
 
+// acceptPeerStream checks a new peer-opened stream ID: it must increase
+// (else PROTOCOL for the connection) and fit under max_streams (else the
+// stream is refused). Callers then register the stream.
+func (c *Conn) acceptPeerStream(id uint32) (refused bool, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if id <= c.lastPeerID {
+		return false, &frame.Error{Code: frame.ErrProtocol, Msg: fmt.Sprintf("stream ID %d does not increase (last %d)", id, c.lastPeerID)}
+	}
+	c.lastPeerID = id
+	active := 0
+	for sid, s := range c.streams {
+		if c.peerOpened(sid) && !s.localEnded {
+			active++
+		}
+	}
+	return uint32(active) >= c.cfg.MaxStreams, nil
+}
+
 func (c *Conn) onTaskRequest(h frame.Header, p []byte) error {
 	if !c.peerOpened(h.StreamID) {
 		return &frame.Error{Code: frame.ErrProtocol, Msg: fmt.Sprintf("TASK_REQUEST on stream %d, which this side opens", h.StreamID)}
 	}
-	c.mu.Lock()
-	if h.StreamID <= c.lastPeerID {
-		c.mu.Unlock()
-		return &frame.Error{Code: frame.ErrProtocol, Msg: fmt.Sprintf("stream ID %d does not increase (last %d)", h.StreamID, c.lastPeerID)}
+	refused, err := c.acceptPeerStream(h.StreamID)
+	if err != nil {
+		return err
 	}
-	c.lastPeerID = h.StreamID
-	active := 0
-	for id := range c.streams {
-		if c.peerOpened(id) {
-			active++
-		}
-	}
-	c.mu.Unlock()
-
-	if c.srv == nil {
-		// Server-initiated tasks arrive in M2.
-		return c.ignoreClosed(c.rst(h.StreamID, frame.ErrRefusedStream))
-	}
-	if uint32(active) >= c.cfg.MaxStreams {
-		return c.ignoreClosed(c.rst(h.StreamID, frame.ErrRefusedStream))
+	// Server-initiated tasks (a TASK_REQUEST to the client) are not
+	// supported; such streams are refused.
+	if refused || c.srv == nil {
+		c.rst(h.StreamID, frame.ErrRefusedStream)
+		return nil
 	}
 	var req frame.TaskRequest
-	if err := codec.Unmarshal(c.recvCodec(), p, &req); err != nil {
-		return c.ignoreClosed(c.rst(h.StreamID, frame.ErrProtocol))
+	if err := codec.Unmarshal(c.recvCodec(), p, &req); err != nil || req.Priority > frame.MaxPriority {
+		c.rst(h.StreamID, frame.ErrProtocol)
+		return nil
 	}
-	if req.Priority > frame.MaxPriority {
-		return c.ignoreClosed(c.rst(h.StreamID, frame.ErrProtocol))
-	}
-	s := newStream(c, h.StreamID)
+	s := c.newStream(h.StreamID, req.Priority)
 	s.req = &req
-	c.mu.Lock()
-	c.streams[s.id] = s
-	c.mu.Unlock()
+	c.register(s)
 	if req.BodyLen == 0 {
 		c.srv.dispatch(c, s, nil)
 		return nil
@@ -569,14 +479,27 @@ func (c *Conn) onTaskRequest(h frame.Header, p []byte) error {
 
 func (c *Conn) onTaskUpdate(h frame.Header, p []byte) error {
 	s := c.stream(h.StreamID)
-	if s == nil || !c.isClient || c.peerOpened(h.StreamID) {
-		// A TASK_UPDATE that opens a stream is a push (§3.6), which
-		// arrives in M2. Updates on closed streams are dropped.
-		if c.peerOpened(h.StreamID) && c.newPeerStream(h.StreamID) {
-			return c.ignoreClosed(c.rst(h.StreamID, frame.ErrRefusedStream))
+	if s == nil && c.peerOpened(h.StreamID) && c.isNewPeerStream(h.StreamID) {
+		// A TASK_UPDATE that opens a stream is a push (§3.6).
+		return c.openPush(h, p)
+	}
+	if s == nil || s.req != nil || s.sendOnly {
+		// A closed stream, or one this side only sends on: drop the frame,
+		// but still charge and release its credit (§3.5).
+		if err := c.charge(nil, len(p)); err != nil {
+			return err
 		}
+		c.releaseConn(int64(len(p)))
 		return nil
 	}
+	if err := c.charge(s, len(p)); err != nil {
+		return err
+	}
+	return c.onHead(s, h, p)
+}
+
+// onHead handles a TASK_UPDATE on a stream this side receives updates on.
+func (c *Conn) onHead(s *stream, h frame.Header, p []byte) error {
 	if s.expect > 0 {
 		c.streamProtocolError(s, "TASK_UPDATE before the previous body was complete")
 		return nil
@@ -588,7 +511,7 @@ func (c *Conn) onTaskUpdate(h frame.Header, p []byte) error {
 	}
 	end := h.Flags.Has(frame.FlagEndStream)
 	if upd.BodyLen == 0 {
-		s.deliver(updateFromFrame(upd, nil), end)
+		s.deliver(updateFromFrame(upd, nil), end, len(p))
 		if end {
 			c.removeStream(s)
 		}
@@ -600,25 +523,30 @@ func (c *Conn) onTaskUpdate(h frame.Header, p []byte) error {
 	}
 	s.upd = &upd
 	s.expect = upd.BodyLen
+	s.bodyCredit = len(p)
 	return nil
 }
 
-// newPeerStream records a peer stream ID that opens a new stream, and
-// reports whether it is new.
-func (c *Conn) newPeerStream(id uint32) bool {
+// isNewPeerStream reports whether id is above every stream ID the peer has
+// opened so far.
+func (c *Conn) isNewPeerStream(id uint32) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if id <= c.lastPeerID {
-		return false
-	}
-	c.lastPeerID = id
-	return true
+	return id > c.lastPeerID
 }
 
 func (c *Conn) onData(h frame.Header, p []byte) error {
 	s := c.stream(h.StreamID)
 	if s == nil {
-		return nil // closed or reset stream: drop (credit release arrives in M2)
+		// Closed, reset or refused stream: charge and release (§3.5).
+		if err := c.charge(nil, len(p)); err != nil {
+			return err
+		}
+		c.releaseConn(int64(len(p)))
+		return nil
+	}
+	if err := c.charge(s, len(p)); err != nil {
+		return err
 	}
 	if s.expect == 0 {
 		c.streamProtocolError(s, "DATA without an announced body")
@@ -631,21 +559,25 @@ func (c *Conn) onData(h frame.Header, p []byte) error {
 	end := h.Flags.Has(frame.FlagEndStream)
 	s.expect -= uint32(len(p))
 	s.body = append(s.body, p...)
+	// Body bytes are buffered until the message is complete, so their credit
+	// comes back as they arrive: holding it until the application reads the
+	// whole message would deadlock any body larger than the window.
+	c.consume(s, len(p))
 	if s.expect > 0 {
 		if end {
 			c.streamProtocolError(s, "END_STREAM before the body was complete")
 		}
 		return nil
 	}
-	body := s.body
-	s.body = nil
-	if s.req != nil && s.upd == nil && !c.isClient {
+	body, credit := s.body, s.bodyCredit // credit: the head frame's bytes
+	s.body, s.bodyCredit = nil, 0
+	if s.req != nil {
 		c.srv.dispatch(c, s, body)
 		return nil
 	}
 	upd := s.upd
 	s.upd = nil
-	s.deliver(updateFromFrame(*upd, body), end)
+	s.deliver(updateFromFrame(*upd, body), end, credit)
 	if end {
 		c.removeStream(s)
 	}
@@ -653,8 +585,8 @@ func (c *Conn) onData(h frame.Header, p []byte) error {
 }
 
 // rst sends RST_STREAM.
-func (c *Conn) rst(id uint32, code frame.ErrCode) error {
-	return c.enqueue(outFrame{typ: frame.TypeRstStream, stream: id, payload: frame.RstStreamPayload(code)})
+func (c *Conn) rst(id uint32, code frame.ErrCode) {
+	c.sendControl(frame.TypeRstStream, 0, id, frame.RstStreamPayload(code))
 }
 
 // streamProtocolError resets a stream that broke the protocol.
@@ -663,10 +595,20 @@ func (c *Conn) streamProtocolError(s *stream, msg string) {
 	c.endStream(s, &StreamError{StreamID: s.id, Code: frame.ErrProtocol, Msg: msg})
 }
 
-// endStream removes a stream and fails anything waiting on it.
+// endStream removes a stream, fails anything waiting on it, drops what it
+// still had to send and releases the credit of what it received but nobody
+// will read (§3.5).
 func (c *Conn) endStream(s *stream, err error) {
 	c.removeStream(s)
 	s.fail(err)
+	c.dropSends(s, err)
+	c.releaseConn(s.takeUnread())
+}
+
+func (c *Conn) register(s *stream) {
+	c.mu.Lock()
+	c.streams[s.id] = s
+	c.mu.Unlock()
 }
 
 func (c *Conn) removeStream(s *stream) {

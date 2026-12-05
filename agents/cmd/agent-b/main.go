@@ -9,10 +9,12 @@ import (
 	"context"
 	"crypto/tls"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"os"
 	"os/signal"
+	"time"
 
 	"github.com/evolutionnn/abp-agent-protocol/abp"
 	"github.com/evolutionnn/abp-agent-protocol/agents/abpskills"
@@ -28,6 +30,8 @@ func main() {
 		bench     = flag.Bool("bench", true, "use the benchmark settings (1 MiB / 3 MiB windows, 1024 streams) instead of the spec defaults")
 		useTLS    = flag.Bool("tls", false, "serve over TLS with a self-signed certificate")
 		certOut   = flag.String("cert-out", "", "with -tls: write the certificate here for clients to trust")
+		noPrio    = flag.Bool("no-priority", false, "put every stream on one priority level (experiment 5: priority off)")
+		lowat     = flag.Int("lowat", 0, "TCP_NOTSENT_LOWAT in bytes on Linux; 0 = default 32 KiB, -1 = off (experiment 5)")
 	)
 	flag.Parse()
 
@@ -39,8 +43,11 @@ func main() {
 	if *bench {
 		cfg = abp.BenchConfig("agent-b", cd)
 	}
+	cfg.DisablePriority = *noPrio
+	cfg.NotSentLowat = *lowat
 	srv := abp.NewServer(cfg)
 	abpskills.Register(srv, skills.Default())
+	srv.HandleSkill("build", "accepts a build job and pushes a notice when its artifact is ready", build)
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -63,10 +70,31 @@ func main() {
 	defer stop()
 	go func() { <-ctx.Done(); srv.Close() }()
 
-	log.Printf("agent-b: ABP on %s (codec %s, tls %v, max_streams %d)", ln.Addr(), cd, *useTLS, cfg.MaxStreams)
+	log.Printf("agent-b: ABP on %s (codec %s, tls %v, max_streams %d, priority %v, lowat %d)",
+		ln.Addr(), cd, *useTLS, cfg.MaxStreams, !*noPrio, *lowat)
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
+}
+
+// build answers at once that the job was accepted, then, 300 ms later,
+// opens a push stream that agent A never asked for: "artifact for task N
+// is ready" (demo step 3, §3.6).
+func build(ctx context.Context, req *abp.Request, w *abp.UpdateWriter) error {
+	if err := w.Update(ctx, abp.Update{Seq: 1, Data: []byte("build accepted"), Final: true}); err != nil {
+		return err
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		msg := fmt.Sprintf("artifact for task %d is ready (%d bytes)", req.StreamID, 4096)
+		_, err := req.Conn.Push(req.Conn.Context(), abp.Update{
+			Seq: 1, Progress: 100, Data: []byte(msg), RelatedStream: req.StreamID, Final: true,
+		}, abp.WithPriority(1))
+		if err != nil {
+			log.Printf("push for task %d: %v", req.StreamID, err)
+		}
+	}()
+	return nil
 }
 
 func parseCodec(s string) (frame.Codec, error) {

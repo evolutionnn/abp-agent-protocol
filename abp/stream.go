@@ -36,36 +36,75 @@ func updateFromFrame(u frame.TaskUpdate, body []byte) Update {
 	return out
 }
 
-// stream is one task stream.
+// stream is one task or push stream.
 type stream struct {
 	id uint32
 	c  *Conn
 
 	// Assembly state, touched only by the reader goroutine.
-	expect uint32             // body bytes still to come
-	body   []byte             // body received so far
-	req    *frame.TaskRequest // server: the request being assembled or served
-	upd    *frame.TaskUpdate  // client: the head whose body is arriving
+	expect     uint32             // body bytes still to come
+	body       []byte             // body received so far
+	bodyCredit int                // bytes charged for the message being assembled
+	req        *frame.TaskRequest // server side: the task this side runs
+	upd        *frame.TaskUpdate  // the head whose body is arriving
+
+	sendOnly bool // a push this side opened: it only sends
+	// localEnded: this side queued its END_STREAM. The stream no longer
+	// counts against max_streams, but stays in the table until the frames
+	// are written, so WINDOW_UPDATEs for it still arrive. Guarded by Conn.mu.
+	localEnded bool
+
+	send sendState // guarded by Conn.wmu (sched.go)
+
+	// Receive credit, guarded by Conn.mu (flow.go).
+	rc         recvCredit
+	held       int64 // charged but not yet consumed
+	creditDone bool
 
 	mu     sync.Mutex
 	cond   *sync.Cond
-	inbox  []Update
+	inbox  []inboxItem
 	ended  bool  // the peer sent END_STREAM
 	err    error // terminal error
 	cancel context.CancelFunc
 }
 
-func newStream(c *Conn, id uint32) *stream {
+type inboxItem struct {
+	u      Update
+	credit int
+}
+
+// newStreamLocked creates a stream whose send window starts at the peer's
+// stream_window (the default until its HELLO arrives). Callers hold c.mu.
+func (c *Conn) newStreamLocked(id uint32, priority uint8) *stream {
 	s := &stream{id: id, c: c}
 	s.cond = sync.NewCond(&s.mu)
+	s.rc.avail = int64(c.cfg.StreamWindow)
+	s.send.window = int64(frame.DefaultStreamWindow)
+	if c.peer != nil {
+		s.send.window = int64(c.peer.StreamWindow)
+	}
+	s.send.level = int(min(priority, frame.MaxPriority))
+	if c.cfg.DisablePriority {
+		s.send.level = 0
+	}
+	return s
+}
+
+func (c *Conn) newStream(id uint32, priority uint8) *stream {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.newStreamLocked(id, priority)
+	// Peer-opened streams can send at once: their opener is the peer's.
+	s.send.opened = true
 	return s
 }
 
 // deliver queues a complete update for Recv. It never blocks the reader.
-func (s *stream) deliver(u Update, end bool) {
+func (s *stream) deliver(u Update, end bool, credit int) {
 	s.mu.Lock()
 	u.Final = end
-	s.inbox = append(s.inbox, u)
+	s.inbox = append(s.inbox, inboxItem{u: u, credit: credit})
 	if end {
 		s.ended = true
 	}
@@ -73,11 +112,13 @@ func (s *stream) deliver(u Update, end bool) {
 	s.mu.Unlock()
 }
 
-// fail ends the stream with err, unless it already ended.
+// fail ends the stream with err, unless it already ended cleanly. Updates
+// not yet read are discarded; endStream releases their credit.
 func (s *stream) fail(err error) {
 	s.mu.Lock()
 	if s.err == nil && !s.ended {
 		s.err = err
+		s.inbox = nil
 	}
 	cancel := s.cancel
 	s.cond.Broadcast()
@@ -97,10 +138,9 @@ func (s *stream) cancelHandler() {
 }
 
 // recv returns the next update, io.EOF after the final one, or the error
-// that ended the stream.
+// that ended the stream. Taking an update returns its flow-control credit.
 func (s *stream) recv(ctx context.Context) (Update, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	stop := context.AfterFunc(ctx, func() {
 		s.mu.Lock()
 		s.cond.Broadcast()
@@ -112,59 +152,22 @@ func (s *stream) recv(ctx context.Context) (Update, error) {
 	}
 	switch {
 	case len(s.inbox) > 0:
-		u := s.inbox[0]
-		s.inbox[0] = Update{}
+		it := s.inbox[0]
+		s.inbox[0] = inboxItem{}
 		s.inbox = s.inbox[1:]
-		return u, nil
+		s.mu.Unlock()
+		s.c.consume(s, it.credit)
+		return it.u, nil
 	case s.ended:
+		s.mu.Unlock()
 		return Update{}, io.EOF
 	case s.err != nil:
-		return Update{}, s.err
+		err := s.err
+		s.mu.Unlock()
+		return Update{}, err
 	}
+	s.mu.Unlock()
 	return Update{}, ctx.Err()
-}
-
-// sendMessage queues a head frame and its body, chunked to the peer's
-// max_frame_size, with END_STREAM on the last frame if end is set. It waits
-// until the last frame has been written, which keeps at most one message
-// per stream in the send queue.
-func (c *Conn) sendMessage(ctx context.Context, streamID uint32, typ frame.Type, head []byte, body []byte, end bool) error {
-	frames, done := messageFrames(int(c.peerMaxFrame()), streamID, typ, head, body, end)
-	if err := c.enqueue(frames...); err != nil {
-		return err
-	}
-	return waitWritten(ctx, done)
-}
-
-func waitWritten(ctx context.Context, done chan error) error {
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// messageFrames builds the frames of one message. done receives the result
-// of writing the last one.
-func messageFrames(chunk int, streamID uint32, typ frame.Type, head []byte, body []byte, end bool) ([]outFrame, chan error) {
-	frames := make([]outFrame, 0, 1+(len(body)+chunk-1)/chunk)
-	headFlags := frame.Flags(0)
-	if end && len(body) == 0 {
-		headFlags = frame.FlagEndStream
-	}
-	frames = append(frames, outFrame{typ: typ, flags: headFlags, stream: streamID, payload: head})
-	for off := 0; off < len(body); off += chunk {
-		n := min(chunk, len(body)-off)
-		f := outFrame{typ: frame.TypeData, stream: streamID, payload: body[off : off+n]}
-		if end && off+n == len(body) {
-			f.flags = frame.FlagEndStream
-		}
-		frames = append(frames, f)
-	}
-	done := make(chan error, 1)
-	frames[len(frames)-1].done = done
-	return frames, done
 }
 
 // encodeUpdate builds a TASK_UPDATE head for u. Data up to InlineMax goes

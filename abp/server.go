@@ -19,6 +19,9 @@ type Request struct {
 	// Body holds the request's DATA body, if it had one.
 	Body       []byte
 	DeadlineMS uint32
+	// Conn is the connection the request arrived on; a handler can use it
+	// to push to the client (Conn.Push).
+	Conn *Conn
 }
 
 // Handler runs one task. It sends updates through w; the last one must have
@@ -30,15 +33,25 @@ type Request struct {
 // was cancelled, INTERNAL otherwise.
 type Handler func(ctx context.Context, req *Request, w *UpdateWriter) error
 
-// UpdateWriter sends a task's updates.
+// UpdateWriter sends a task's updates, or a push's.
 type UpdateWriter struct {
 	c     *Conn
 	s     *stream
+	ctx   context.Context
 	final bool
 }
 
+// StreamID returns the stream the updates go to.
+func (w *UpdateWriter) StreamID() uint32 { return w.s.id }
+
+// Context is cancelled when the peer sends CANCEL or RST_STREAM on the
+// stream, or the connection ends.
+func (w *UpdateWriter) Context() context.Context { return w.ctx }
+
 // Update sends one update: a TASK_UPDATE, plus a DATA body if u.Data is
-// larger than frame.InlineMax. It returns once the frames are written.
+// larger than frame.InlineMax, at the stream's priority. It waits for send
+// credit if the peer's windows are full, and returns once the frames are
+// written. The update with Final set ends the stream.
 func (w *UpdateWriter) Update(ctx context.Context, u Update) error {
 	if w.final {
 		return errors.New("abp: update after the final update")
@@ -53,13 +66,24 @@ func (w *UpdateWriter) Update(ctx context.Context, u Update) error {
 	if err != nil {
 		return err
 	}
-	if u.Final {
-		// The stream stops counting against max_streams once its final
-		// frame is queued, before the client can see it and open another.
-		w.final = true
-		w.c.removeStream(w.s)
+	if !u.Final {
+		return w.c.sendMessage(ctx, w.s, head, body, false)
 	}
-	return w.c.sendMessage(ctx, w.s.id, frame.TypeTaskUpdate, head, body, u.Final)
+	// The stream stops counting against max_streams as soon as its final
+	// message is queued, before the peer can see it and open another; it
+	// leaves the table once the message is written.
+	w.final = true
+	w.c.endLocally(w.s)
+	defer w.c.removeStream(w.s)
+	return w.c.sendMessage(ctx, w.s, head, body, true)
+}
+
+// endLocally marks that this side has queued its END_STREAM on s.
+func (c *Conn) endLocally(s *stream) {
+	c.mu.Lock()
+	s.localEnded = true
+	c.cond.Broadcast()
+	c.mu.Unlock()
 }
 
 type skillEntry struct {
@@ -205,11 +229,11 @@ func (srv *Server) dispatch(c *Conn, s *stream, body []byte) {
 	s.mu.Unlock()
 	r := &Request{
 		StreamID: s.id, Skill: req.Skill, Priority: req.Priority,
-		Params: req.Params, Body: body, DeadlineMS: req.DeadlineMS,
+		Params: req.Params, Body: body, DeadlineMS: req.DeadlineMS, Conn: c,
 	}
 	go func() {
 		defer cancel()
-		w := &UpdateWriter{c: c, s: s}
+		w := &UpdateWriter{c: c, s: s, ctx: ctx}
 		err := e.h(ctx, r, w)
 		s.mu.Lock()
 		streamErr := s.err
@@ -239,5 +263,5 @@ func (srv *Server) dispatch(c *Conn, s *stream, body []byte) {
 // streamError ends a stream with a stream-level ERROR frame.
 func (c *Conn) streamError(s *stream, code frame.ErrCode, msg string) {
 	c.endStream(s, &StreamError{StreamID: s.id, Code: code, Msg: msg})
-	c.enqueue(outFrame{typ: frame.TypeError, stream: s.id, payload: frame.ErrorPayload(code, msg)})
+	c.sendControl(frame.TypeError, 0, s.id, frame.ErrorPayload(code, msg))
 }

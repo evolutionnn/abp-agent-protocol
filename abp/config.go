@@ -2,15 +2,15 @@
 // agent pair, many task streams multiplexed over it
 // (IMPLEMENTATION_PLAN.md §3, §4.3).
 //
-// This is the M1 version: the handshake (with pipelining), task streams with
-// head + body messages, CANCEL, RST_STREAM, PING and errors, sent by a FIFO
-// writer. Flow control, the priority scheduler, push streams and
-// server-initiated tasks come in M2. Until then, WINDOW_UPDATE frames are
-// validated and ignored, and a task's priority is carried on the wire but
-// does not change the send order.
+// It implements the handshake (with pipelining), task streams with head +
+// body messages, push streams, CANCEL, RST_STREAM, PING and errors;
+// per-stream and per-connection flow control; and a priority write
+// scheduler (sched.go). Server-initiated tasks (a TASK_REQUEST from the
+// server) are not supported and are refused.
 package abp
 
 import (
+	"context"
 	"crypto/tls"
 	"time"
 
@@ -27,7 +27,7 @@ type Config struct {
 	// MaxFrameSize is the largest frame this side accepts. Default 16 384.
 	MaxFrameSize uint32
 	// StreamWindow and ConnWindow are the receive windows announced in
-	// HELLO. Defaults: 65 536. (Enforced from M2.)
+	// HELLO. Defaults: 65 536.
 	StreamWindow uint32
 	ConnWindow   uint32
 	// MaxStreams is how many concurrent streams this side accepts from the
@@ -39,7 +39,25 @@ type Config struct {
 	// HandshakeTimeout bounds how long a server waits for the client's
 	// HELLO. Default 10 s.
 	HandshakeTimeout time.Duration
+
+	// DisablePriority puts every stream on one level, so the scheduler only
+	// shares bytes fairly (experiment 5's "priority off").
+	DisablePriority bool
+	// NotSentLowat sets TCP_NOTSENT_LOWAT on Linux: the kernel keeps at
+	// most about this many unsent bytes, so frames already handed to it
+	// cannot pile up ahead of an urgent one (§4.3). 0 means the default,
+	// 32 KiB; a negative value leaves the option off (experiment 5's
+	// "lowat off"). Ignored on other systems.
+	NotSentLowat int
+
+	// OnPush receives push streams the peer opens (§3.6). It runs in its
+	// own goroutine; ctx ends with the connection. If nil, pushes are
+	// refused with RST_STREAM(REFUSED_STREAM).
+	OnPush func(ctx context.Context, p *PushStream)
 }
+
+// DefaultNotSentLowat is the TCP_NOTSENT_LOWAT used when Config leaves it 0.
+const DefaultNotSentLowat = 32 << 10
 
 func (c Config) withDefaults() Config {
 	if c.MaxFrameSize == 0 {
@@ -56,6 +74,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.HandshakeTimeout == 0 {
 		c.HandshakeTimeout = 10 * time.Second
+	}
+	if c.NotSentLowat == 0 {
+		c.NotSentLowat = DefaultNotSentLowat
 	}
 	return c
 }

@@ -48,7 +48,7 @@ func NewClientConn(nc net.Conn, cfg Config) (*Conn, error) {
 	return newConn(nc, cfg, true, nil)
 }
 
-// CallOption configures a Call.
+// CallOption configures a Call or a Push.
 type CallOption func(*callOpts)
 
 type callOpts struct {
@@ -56,15 +56,22 @@ type callOpts struct {
 	deadlineMS uint32
 }
 
-// WithPriority sets the task's priority, 0 (most urgent) to 7. Default:
-// frame.DefaultPriority (5). The FIFO writer of M1 sends it but does not
-// act on it yet.
+// WithPriority sets the stream's priority, 0 (most urgent) to 7. Default:
+// frame.DefaultPriority (5). The scheduler sends higher levels first.
 func WithPriority(p uint8) CallOption {
 	return func(o *callOpts) { o.priority = min(p, frame.MaxPriority) }
 }
 
 // WithDeadlineMS sends the task's deadline in milliseconds.
 func WithDeadlineMS(ms uint32) CallOption { return func(o *callOpts) { o.deadlineMS = ms } }
+
+func applyOpts(opts []CallOption) callOpts {
+	o := callOpts{priority: frame.DefaultPriority}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
 
 // Call is a task this side opened. Read its updates with Recv.
 type Call struct {
@@ -80,49 +87,22 @@ func (cl *Call) StreamID() uint32 { return cl.s.id }
 // Call opens a task stream and sends a TASK_REQUEST for skill. If body is
 // not empty it follows as DATA (use it for payloads above
 // frame.InlineMax). Call waits while this side already has as many open
-// streams as the peer accepts (100 until the peer's HELLO says otherwise).
+// streams as the peer accepts (100 until the peer's HELLO says otherwise),
+// and until the request has been written.
 //
 // Cancelling ctx resets the stream with RST_STREAM(CANCELLED); the server's
 // handler sees its context cancelled.
 func (c *Conn) Call(ctx context.Context, skill string, params frame.Params, body []byte, opts ...CallOption) (*Call, error) {
-	o := callOpts{priority: frame.DefaultPriority}
-	for _, opt := range opts {
-		opt(&o)
-	}
-
+	o := applyOpts(opts)
 	req := frame.TaskRequest{Skill: skill, Priority: o.priority, Params: params, BodyLen: uint32(len(body)), DeadlineMS: o.deadlineMS}
 	head, err := codecHead(c, req)
 	if err != nil {
 		return nil, err
 	}
-
-	// Allocating the stream ID and queueing its first frame happen under
-	// one lock: stream IDs must reach the peer in increasing order (§3.1).
-	c.mu.Lock()
-	stopWait := context.AfterFunc(ctx, c.broadcast)
-	for c.err == nil && ctx.Err() == nil && c.ownStreamsLocked() >= c.peerMaxStreamsLocked() {
-		c.cond.Wait()
-	}
-	stopWait()
-	if c.err != nil {
-		err := c.err
-		c.mu.Unlock()
+	s, done, err := c.openStream(ctx, o.priority, frame.TypeTaskRequest, head, body, true, 0, nil)
+	if err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		c.mu.Unlock()
-		return nil, err
-	}
-	s := newStream(c, c.nextID)
-	c.nextID += 2
-	frames, done := messageFrames(int(c.peerMaxFrameLocked()), s.id, frame.TypeTaskRequest, head, body, true)
-	if err := c.enqueue(frames...); err != nil {
-		c.mu.Unlock()
-		return nil, err
-	}
-	c.streams[s.id] = s
-	c.mu.Unlock()
-
 	cl := &Call{c: c, s: s}
 	cl.stop = context.AfterFunc(ctx, func() { cl.reset(frame.ErrCancelled, ctx.Err()) })
 	if err := waitWritten(ctx, done); err != nil {
@@ -130,6 +110,37 @@ func (c *Conn) Call(ctx context.Context, skill string, params frame.Params, body
 		return nil, err
 	}
 	return cl, nil
+}
+
+// openStream waits for a free stream slot, allocates the next stream ID and
+// queues the opening frame. Both happen under one lock: stream IDs must
+// reach the peer in increasing order (§3.1). prep, if set, initialises the
+// stream before anything can reach it.
+func (c *Conn) openStream(ctx context.Context, priority uint8, t frame.Type, head, body []byte, end bool, credit int64, prep func(*stream)) (*stream, chan error, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	stopWait := context.AfterFunc(ctx, c.broadcast)
+	for c.err == nil && ctx.Err() == nil && c.ownStreamsLocked() >= c.peerMaxStreamsLocked() {
+		c.cond.Wait()
+	}
+	stopWait()
+	if c.err != nil {
+		return nil, nil, c.err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	s := c.newStreamLocked(c.nextID, priority)
+	c.nextID += 2
+	if prep != nil {
+		prep(s)
+	}
+	done, err := c.queueOpenLocked(s, t, head, body, end, credit)
+	if err != nil {
+		return nil, nil, err
+	}
+	c.streams[s.id] = s
+	return s, done, nil
 }
 
 // Recv returns the next update. After the final update it returns io.EOF.
@@ -147,7 +158,7 @@ func (cl *Call) Recv() (Update, error) {
 // handler sees its context cancelled and may still send a final update
 // (§2.6). Keep calling Recv until it returns an error.
 func (cl *Call) Cancel(reason string) error {
-	return cl.c.enqueue(outFrame{typ: frame.TypeCancel, stream: cl.s.id, payload: frame.CancelPayload(reason)})
+	return cl.c.sendControl(frame.TypeCancel, 0, cl.s.id, frame.CancelPayload(reason))
 }
 
 // Reset aborts the call with RST_STREAM(CANCELLED). Nothing more arrives on
@@ -167,8 +178,8 @@ func (cl *Call) reset(code frame.ErrCode, cause error) {
 
 func (c *Conn) ownStreamsLocked() uint32 {
 	var n uint32
-	for id := range c.streams {
-		if !c.peerOpened(id) {
+	for id, s := range c.streams {
+		if !c.peerOpened(id) && !s.localEnded {
 			n++
 		}
 	}
