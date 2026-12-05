@@ -2,7 +2,7 @@
 
 Bu dosya, `IMPLEMENTATION_PLAN.md`'nin açık bıraktığı ya da ekibin kesinleştirmesi gereken kararları tutar. Bir karar değişirse buradaki satırı güncelleyin ve tarihini yazın. Kodla çelişen bir şey görürseniz önce buraya bakın.
 
-Son güncelleme: 4 Aralık 2026
+Son güncelleme: 5 Aralık 2026
 
 ## Genel
 
@@ -26,11 +26,15 @@ Son güncelleme: 4 Aralık 2026
 | K5 | **Skill arayüzünde `Description()` metodu var:** `Name()`, `Description()`, `Run(ctx, params, emit)`. | CAPABILITIES `{name, desc}` taşıyor; açıklamanın kaynağı skill'in kendisi. Kod: `agents/skills/skills.go`. |
 | K6 | **`echo` isteği ve cevabı aynı boydadır:** istemci S bayt gönderir, sunucu aynısını döner. | İki yönün ek yükü de ölçülür. Sadece cevabı büyük olan iş yükü için `blob` var. |
 
-## Deney ortamı
+## Deney ortamı ve ölçüm
 
 | # | Karar | Gerekçe |
 |---|---|---|
 | K7 | **netem deneyleri Docker Desktop'ta koşar:** istemci ve sunucu iki ayrı konteynerde, `cap_add: [NET_ADMIN]`. Ortam repoda: `bench/netem/` (5 Aralık). | Planın ilk seçeneği (§4.8). **4 Aralık'ta doğrulandı** (aşağıya bakın). |
+| K9 | **Ölçüm aracının kodu `bench/harness/` paketinde**, komut `bench/cmd/abpbench/`'de; bayt sayacı `internal/countconn/`'da (5 Aralık). Plandaki `bench/workload/` yerine `harness` adı seçildi, çünkü paket iş yüklerinin yanında sunucuyu, istemciyi ve sonuç şemasını da içeriyor. | Plan §4.1'deki düzenin geri kalanı aynı. |
+| K10 | **Sonuç şeması `abpbench/v1`** (5 Aralık): koşu başına bir JSON satırı; süreler mikrosaniye, MB = 10⁶ bayt; ham HDR histogramları yan dosyada (`<ad>.hist.jsonl`). Alan anlamı değişirse sürüm artırılır. Tanım: `bench/README.md`. | Analiz betikleri eski ve yeni dosyaları ayırt edebilsin. |
+| K11 | **Görev başına tel baytı, pencere yerine soğuk başlangıçtan boşaltmanın sonuna kadar sayılır** ve o aralıkta biten tüm görevlere bölünür. Gecikme ve verim yine yalnız pencereden (5 Aralık). | Yalnız pencereyi saymak, kenarda yarım kalan görevler yüzünden büyük yüklerde oranı %5'e kadar bozuyordu. |
+| K12 | **Bir koşu başarısız sayılır** (`ok: false`, çıkış kodu 1) eğer: pencerede hiç görev bitmediyse, bir görev hata verdiyse ya da yanlış miktarda veri döndüyse, ABP/h2/h2c 1'den, h1 havuzundan fazla TCP bağlantısı açtıysa. 1000'den az gecikme örneği yalnız uyarıdır (5 Aralık). | Plan §4.5 ve §4.6. Matris betiği başarısız koşuyu tekrarlar. |
 
 ### netem doğrulaması (4 Aralık 2026)
 

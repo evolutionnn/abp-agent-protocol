@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"time"
@@ -85,4 +86,14 @@ func FromPEM(certPEM, keyPEM []byte) (*Pair, error) {
 		CertPEM: certPEM,
 		KeyPEM:  keyPEM,
 	}, nil
+}
+
+// ClientFromPEM returns a client TLS config that trusts only the PEM
+// certificate certPEM, for example one written by a server's -cert-out.
+func ClientFromPEM(certPEM []byte) (*tls.Config, error) {
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(certPEM) {
+		return nil, errors.New("no certificate found in PEM data")
+	}
+	return &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}, nil
 }

@@ -231,6 +231,10 @@ func (c *Client) Stream(ctx context.Context, skill string, p skills.Params, fn f
 			return err
 		}
 		if u.Final {
+			// Read the body to its end, so HTTP/1.1 can reuse the
+			// connection. Closing it early makes the transport close the
+			// connection and dial a new one for the next request.
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 			return nil
 		}
 	}

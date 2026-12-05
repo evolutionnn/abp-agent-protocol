@@ -40,7 +40,7 @@ The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATI
 
 | Part | Package | Status |
 | --- | --- | --- |
-| Protocol specification with golden vectors | [`spec/PROTOCOL.md`](spec/PROTOCOL.md) | Done for v1 framing; flow control and push marked M2 |
+| Protocol specification with golden vectors | [`spec/PROTOCOL.md`](spec/PROTOCOL.md) | Done for v1, including flow control, the scheduler and push streams |
 | Frame codec: header, HELLO, control frames | [`frame/`](frame/) | Done, with golden-vector and fuzz tests |
 | Payload codecs: MessagePack and JSON | [`codec/`](codec/) | Done |
 | Shared skills: `echo`, `blob`, `generate`, `progress` | [`agents/skills/`](agents/skills/) | Done |
@@ -50,7 +50,8 @@ The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATI
 | Server-initiated tasks, GOAWAY | `abp/` | Not implemented (stretch) |
 | Demo agents A and B (all four demo steps) | [`agents/cmd/`](agents/cmd/) | Done |
 | Network emulation: Docker image, compose file, `netem.sh`, `link.sh` | [`bench/netem/`](bench/netem/) | Done |
-| Benchmark harness, experiment matrix, plots | `bench/`, `analysis/` | Planned |
+| Benchmark harness `abpbench`: throughput, latency and TTFB percentiles, bytes per task, TCP connections, CPU, JSONL output | [`bench/`](bench/) | Done for unary, bulk and stream workloads on all protocols; the probe (`hol`) and `push` workloads for experiments 5 and 7 are still to add |
+| Experiment matrix, plots | `bench/netem/`, `analysis/` | Planned |
 
 ## Repository layout
 
@@ -66,6 +67,9 @@ agents/cmd/agent-b/     ABP server agent
 baseline/               HTTP baseline: httpconf, jsonrpc, httpserver, httpclient
 baseline/cmd/http-agent-b/   runnable HTTP baseline server
 internal/tlsutil/       the self-signed certificate shared by all protocols
+internal/countconn/     counts bytes and connections beneath TLS
+bench/cmd/abpbench/     the benchmark command: server, client, local
+bench/harness/          the benchmark server, closed-loop client and result schema
 bench/netem/            Docker containers and tc-netem scripts for the network experiments
 docs/                   decisions, progress log, learning guide (Turkish)
 ```
@@ -99,6 +103,15 @@ curl -N -H "Accept: text/event-stream" \
 ```
 
 `-proto h2` serves HTTP/2 over TLS with a self-signed certificate (`-cert-out cert.pem` writes it for clients); `-proto h2c` serves cleartext HTTP/2.
+
+Benchmark a protocol: one JSON line per run with throughput, latency and TTFB percentiles, bytes per task, TCP connections and CPU use (flags and schema in [bench/README.md](bench/README.md)):
+
+```sh
+go run ./bench/cmd/abpbench server -proto abp -addr :9000 -admin :9100
+go run ./bench/cmd/abpbench client -proto abp -addr 127.0.0.1:9000 -admin 127.0.0.1:9100 \
+  -workload unary -concurrency 100 -payload 1024 -duration 30s -out results.jsonl
+go run ./bench/cmd/abpbench local -proto h2c -workload stream -duration 5s   # both in one process, for a quick check
+```
 
 Emulate a slow, lossy network between two containers (needs Docker; details in [bench/netem/README.md](bench/netem/README.md)):
 

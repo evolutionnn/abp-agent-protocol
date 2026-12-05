@@ -6,12 +6,12 @@ Two containers, `client` and `server`, on one Docker bridge network. `netem` run
 
 | File | Runs on | Does |
 |---|---|---|
-| `Dockerfile` | build | Builds the ABP agents and the HTTP baseline servers into an Alpine image with `tc`, `ping` and `iperf3`. |
+| `Dockerfile` | build | Builds the ABP agents, the HTTP baseline servers and `abpbench` into an Alpine image with `tc`, `ping` and `iperf3`. |
 | `docker-compose.yml` | host | Defines the `server` and `client` containers with `NET_ADMIN`. |
 | `netem.sh` | container | `set <rtt_ms> <loss_pct> [rate_mbit]`, `clear`, `show` on that container's `eth0`. |
 | `link.sh` | host | Runs `netem.sh` on both containers; `check` measures RTT, loss and throughput. |
 
-Binaries in the image (`/usr/local/bin`): `agent-a`, `agent-b`, `http-agent-b`, `netem.sh`. The benchmark harness (`abpbench`) will be added when it exists.
+Binaries in the image (`/usr/local/bin`): `agent-a`, `agent-b`, `http-agent-b`, `abpbench`, `netem.sh`. The harness is described in [../README.md](../README.md).
 
 ## Use
 
@@ -27,6 +27,11 @@ sh bench/netem/link.sh clear
 docker compose -f bench/netem/docker-compose.yml exec -d server agent-b -addr :7000
 docker compose -f bench/netem/docker-compose.yml exec client agent-a -addr server:7000
 
+# Benchmark across the emulated link: one JSON line per run in /tmp/exp3.jsonl inside the client
+docker compose -f bench/netem/docker-compose.yml exec -d server abpbench server -proto abp -addr :9000 -admin :9100
+docker compose -f bench/netem/docker-compose.yml exec client abpbench client -proto abp -addr server:9000 -admin server:9100 \
+    -workload unary -concurrency 100 -duration 30s -out /tmp/exp3.jsonl -tag rtt=50,loss=1
+
 docker compose -f bench/netem/docker-compose.yml down
 ```
 
@@ -40,6 +45,6 @@ docker compose -f bench/netem/docker-compose.yml down
 ## Windows notes
 
 - Run the scripts from Git Bash (`sh bench/netem/link.sh ...`).
-- Git Bash rewrites arguments that look like absolute paths (`/usr/local/bin` becomes `C:/Program Files/Git/usr/local/bin`). When you pass a container path to `docker compose exec`, prefix the command with `MSYS_NO_PATHCONV=1`.
+- Git Bash rewrites arguments that look like absolute paths (`/usr/local/bin` becomes `C:/Program Files/Git/usr/local/bin`). When you pass a container path to `docker compose exec` (such as `-out /tmp/exp.jsonl`), prefix that command with `MSYS_NO_PATHCONV=1`. Do not export it for `link.sh`: it then cannot find the compose file.
 - The scripts must have LF line endings; `.gitattributes` makes Git check them out that way.
 - Quit Docker Desktop from the tray ("Quit Docker Desktop"), not by killing it: a forced stop leaves socket files behind and the next start fails with "The file cannot be accessed by the system".
