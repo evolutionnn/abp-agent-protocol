@@ -152,11 +152,44 @@ Bu makinede doğrulandı (5 Ara):
 [  760.6 ms] blob     <- 1048576 bytes received
 ```
 
+### 10. Ölçüm aracı — `bench/` ve `internal/countconn/` (5 Ara)
+
+Deneylerin hepsini koşturacak araç: `abpbench`. Aynı iş yükünü ABP, h1, h2 ve h2c üzerinden çalıştırır ve her koşuyu **tek bir JSON satırı** olarak kaydeder. Ayrıntılar, bayraklar ve şema: [../bench/README.md](../bench/README.md).
+
+- `abpbench server`: skill'leri bir protokolle sunar; ayrı bir portta `GET /stats` (sunucunun CPU'su, bayt ve bağlantı sayıları) verir, böylece ölçülen bağlantıya dokunulmaz.
+- `abpbench client`: kapalı döngü (N işçi, her biri tek görev bekletir); ısınma, ölçüm penceresi, boşaltma. `-out` ile JSONL'e ekler, ham HDR histogramları yanındaki `.hist.jsonl` dosyasına yazar.
+- `abpbench local`: sunucu ve istemci aynı süreçte; hızlı kontrol için, raporlanacak sayılar için değil.
+- İş yükleri: `unary` (`echo`, iki yönde S bayt), `bulk` (`blob`, S bayt cevap), `stream` (`generate`, N token; TTFB da ölçülür).
+- Ölçülenler: görev/s, MB/s; gecikme ve TTFB için p50/p95/p99/p99.9/max; görev başına tel baytı ve ek yük oranı (TLS'in altında sayılır); TCP bağlantı sayısı; soğuk başlangıç (TCP + TLS + el sıkışma + bir `echo`); istemci ve sunucu CPU'su.
+- Kontroller: pencerede biten görev yoksa, hatalı görev varsa ya da ABP/h2/h2c 1'den, h1 havuzundan fazla bağlantı açtıysa koşu **başarısız** (`ok: false`, çıkış kodu 1). 1000'den az örnek varsa uyarı.
+- `internal/countconn`: ham TCP bağlantısını sarar; bayt ve bağlantı sayar. Sunucuda dinleyiciyi, istemcide dial'ı sarar; TLS üstüne gelir.
+- Docker imajına eklendi; `docker compose ... exec client abpbench client ...` ile konteynerler arasında koşar.
+
+Yolda bulunanlar:
+
+- **HTTP tabanında hata (düzeltildi):** h1 + SSE'de istemci, son olaydan sonra yanıt gövdesini sonuna kadar okumadan kapatıyordu. Go bu durumda bağlantıyı yeniden kullanmıyor; h1 her akışlı görev için yeni TCP bağlantısı açıyordu (havuz 6 iken 10 bağlantı). `httpclient.Stream` artık gövdeyi sonuna kadar okuyor; `TestStreamReusesConnection` bunu koruyor. Araç bunu bağlantı sayısı kontrolüyle yakaladı.
+- **Windows saati:** `time.Now` Windows'ta ~0,5 ms adımlarla ilerliyor; yerel koşularda p50 0 görünüyordu. Araç Windows'ta `QueryPerformanceCounter` kullanıyor; Linux'ta Go'nun monoton saati. Hangi saatin kullanıldığı `env.clock`'ta.
+- **Pencere kenarı hatası:** tel baytlarını yalnız pencere içinde sayıp pencerede biten görevlere bölmek, büyük yüklerde oranı %5'e kadar bozuyordu (kenarda yarım kalan görevler). Tel baytları artık soğuk başlangıçtan boşaltmanın sonuna kadar sayılıyor ve o aralıkta biten tüm görevlere bölünüyor.
+
+Test: `go test ./bench/... ./internal/countconn ./baseline/httpclient` — dört iş yükü × altı protokol/TLS birleşimi gerçek bağlantılarla; ABP'nin 64 baytlık `echo` için görev başına bayt sayısı; kontrollerin başarısız olduğu durumlar; JSONL ve histogram dosyalarının geri okunması; saat çözünürlüğü. `-race` ile temiz.
+
+Bu makinede, Docker'da iki konteyner arasında, `link.sh set 50 0` (50 ms RTT), 100 eşzamanlı 1 KB `echo`, 10 s:
+
+| Protokol | görev/s | p50 | p99 | bayt/görev | bağlantı |
+|---|---|---|---|---|---|
+| ABP | 1960 | 50,8 ms | 54,1 ms | 2099 (×1,02) | 1 |
+| h2c | 1970 | 50,7 ms | 51,9 ms | 2258 (×1,10) | 1 |
+| h1 (havuz 6) | 118 | 864,8 ms | 866,8 ms | 2464 (×1,20) | 6 |
+
+h1'in değeri beklenen sınır: 6 bağlantı / 50 ms = 120 görev/s. Bu tek bir kısa koşu; raporlanacak sayılar değil, aracın doğru ölçtüğünün kontrolü. Aynı koşuda ABP `stream` (50 token, 20 ms): TTFB p50 50,5 ms, ama p95 101 ms; ilk token'ların bir kısmı iki RTT sürüyor, 4. deneyde incelenmeli.
+
+Eksik (M2 ve sonrası): sabit hızlı sonda ve açık döngü yük (5. deney), push (7. deney), `tcpi_notsent_bytes`, HTTP'de MessagePack (6. deney), `run_matrix.sh`, grafikler.
+
 ## Sırada
 
-1. Benchmark aracının iskeleti (`bench/`): önce HTTP, sonra ABP; Docker imajına eklenecek.
-2. M2: akış kontrolü, öncelik zamanlayıcısı ve LOWAT, push akışları; demo 3. adım.
-3. HTTP tabanında codec ablasyonu uçları (6. deney).
+1. M2: akış kontrolü, öncelik zamanlayıcısı ve LOWAT, push akışları; demo 3. adım. Ardından `abpbench`'e sabit hızlı sonda ve `hol`/`push` iş yükleri.
+2. `bench/netem/run_matrix.sh`: deney matrisini `abpbench` ile gece boyu koşturacak betik; `analysis/plots.py`.
+3. HTTP tabanında codec ablasyonu uçları (6. deney); `abpbench -codec msgpack` HTTP için de açılacak.
 
 ## Bu makinede bilinen sorunlar
 
