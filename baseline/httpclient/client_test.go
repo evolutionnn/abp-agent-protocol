@@ -345,6 +345,25 @@ func TestConnectionCount(t *testing.T) {
 	})
 }
 
+// A finished SSE stream must leave its connection reusable. Before the fix,
+// Stream closed the body before reading its end, so h1 dialled a new
+// connection for every streamed task (found by abpbench).
+func TestStreamReusesConnection(t *testing.T) {
+	forModes(t, func(t *testing.T, m mode) {
+		e := start(t, m, 0)
+		ctx := ctxT(t)
+		for i := 0; i < 20; i++ {
+			err := e.client.Stream(ctx, "generate", skills.Params{Tokens: 3}, func(skills.Update) error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if d := e.client.Dials(); d != 1 {
+			t.Errorf("%d TCP connections for 20 sequential streams, want 1", d)
+		}
+	})
+}
+
 func TestConfigChecks(t *testing.T) {
 	pair, err := tlsutil.SelfSigned()
 	if err != nil {
