@@ -8,7 +8,7 @@ Bu dosya, projede her adımda ne yapıldığını, nasıl çalıştırılıp tes
 |---|---|---|
 | Adım 0: ilk gün sözleşmesi, netem doğrulaması | 4–5 Ara | ✅ Bitti |
 | M1: codec, HELLO, FIFO çoğullayıcı, baş + gövde, skills, HTTP tabanı | 6–9 Ara | ✅ Bitti (4 Ara): A ajanı B'den akışlı bir görevi ABP üzerinden alıyor |
-| M2: akış kontrolü, zamanlayıcı ve LOWAT, push, TLS; düzenek üç protokolü de çalıştırır | 10–12 Ara | ⏳ Başlamadı |
+| M2: akış kontrolü, zamanlayıcı ve LOWAT, push, TLS; düzenek üç protokolü de çalıştırır | 10–12 Ara | 🟡 Protokol kısmı bitti (5 Ara); ölçüm aracı (`abpbench`) kaldı |
 | M3: tam deney matrisi | 14–18 Ara | ⏳ |
 | M4: son koşular, grafikler, kod dondurma | 19–20 Ara | ⏳ |
 
@@ -152,11 +152,39 @@ Bu makinede doğrulandı (5 Ara):
 [  760.6 ms] blob     <- 1048576 bytes received
 ```
 
+### 10. M2: zamanlayıcı, akış kontrolü, push — `abp/` (5 Ara)
+
+Bağlantı katmanının yazıcısı FIFO kuyruktan öncelik zamanlayıcısına geçti; akış kontrolü ve push akışları eklendi. Ayrıntılı kurallar: `spec/PROTOCOL.md` §7–8.
+
+- **Zamanlayıcı (`sched.go`):** sıra şöyle: kontrol frame'leri → akış açan frame'ler (akış numaraları sırayla gitsin diye) → öncelik seviyeleri 0..7 katı sırayla → aynı seviyede bayt bazlı adil paylaşım (DRR, 16 KiB) → alt seviyeye her 1 MiB'ta bir pay (açlık koruması). Bir akış, penceresi bir sonraki frame'ine yetmiyorsa bekletilir, diğerleri devam eder. Gövde, sırası geldikçe parçalanır.
+- **Akış kontrolü (`flow.go`):** gönderen akış ve bağlantı pencerelerini aşmaz; alan her frame'i gelişte sayar, aşım `ERROR(FLOW_CONTROL)`. Kredi, uygulama okuyunca (gövde baytlarında: tampona alınınca, K8) ya da kapanan/iptal edilen akışlarda hemen iade edilir. WINDOW_UPDATE pencerenin yarısı dolunca toplu gönderilir. HELLO pencereleri büyütünce açık akışların penceresi de büyür.
+- **LOWAT:** Linux'ta `TCP_NOTSENT_LOWAT` (varsayılan 32 KiB); `Config.NotSentLowat = -1` kapatır.
+- **Push (`push.go`):** `Conn.Push` ile bir taraf kimsenin istemediği bir akış açar (`related_stream` ile bir göreve bağlanabilir); karşı taraf `Config.OnPush` ile alır. `OnPush` yoksa `REFUSED_STREAM`.
+- **Ayarlar:** `Config.DisablePriority` (öncelik kapalı), `Config.NotSentLowat`; `agent-b -no-priority`, `-lowat -1`.
+- **Demo:** 3. adım (push) eklendi: `build` görevi kabul edilir, 300 ms sonra B, A'ya "artifact for task N is ready" push'u gönderir. `agent-a` artık benchmark pencerelerini (1 MiB / 3 MiB) kullanıyor.
+- **Yok:** sunucunun açtığı görevler (TASK_REQUEST sunucudan istemciye) ve GOAWAY (ikisi de planda "stretch").
+
+Testler: `go test -race ./abp/` — zamanlayıcı birim testleri (kontrol önceliği, katı seviyeler, DRR bayt adaleti, açlık koruması, acil frame'in en fazla bir frame beklemesi, pencereye takılan akışın bekletilmesi, DATA'nın pencereye göre kesilmesi, TASK_REQUEST'in krediye ihtiyaç duymaması, gövdenin açılış frame'inden önce gitmemesi, HELLO ile pencere büyümesi); uçtan uca: yavaş bağlantıda öncelik, akış kontrolünde bekleme ve devam, pencere aşımı, **reset fırtınası** (3 × 300 akış iptalinden sonra 10 MiB hâlâ geçiyor, yani kredi sızmıyor), push ve reddedilen push, HELLO'dan önce gönderilen büyük gövde. Race detector ile 5 tekrar temiz.
+
+Testlerin yakaladığı iki hata düzeltildi: (1) gövde kredisi mesaj bitince iade edilince pencereden büyük her gövde kilitleniyordu (K8); (2) sunucu son mesajı gönderirken akışı tablodan erken siliyordu, o akışa gelen WINDOW_UPDATE'ler atıldığı için büyük son mesajlar takılıyordu. Artık akış, son mesaj kuyruğa girince sayımdan düşüyor ama yazılana kadar tabloda kalıyor.
+
+**Ölçüm (Docker, 50 ms RTT, 20 Mbit/s, 1 MiB blob öncelik 7 + 10 token öncelik 0, 20 ms arayla):**
+
+| Ayar | İlk → son token | Dosya ile token'lar |
+|---|---|---|
+| M1 (FIFO) | 556 ms bekleme, 2–10. token'lar dosyayla birlikte | token'lar dosyanın arkasında |
+| M2, öncelik açık, LOWAT açık | 391 ms; aralar 20–120 ms | bütün token'lar dosyadan önce bitti |
+| M2, öncelik kapalı | 441 ms; aralar 14–154 ms | bütün token'lar dosyadan önce bitti |
+| M2, LOWAT kapalı | 7–10. token'lar dosyayla aynı anda | son token'lar çekirdek tamponunda dosyanın arkasında kaldı |
+
+Yorum: Kalan 20–120 ms'lik aralar netem kuyruğundan (167 paket ≈ 100 ms) geliyor; bunu gönderen tarafın zamanlayıcısı aşamaz. "Öncelik kapalı" burada açıkla neredeyse aynı, çünkü tek bir büyük akış varken DRR de küçük token frame'lerini sırayla öne alıyor; önceliğin asıl farkı aynı seviyede birden çok büyük akış olduğunda çıkar (5. deney: 2 sürekli büyük akış + saniyede 50 acil istek). LOWAT'ın etkisi ise açıkça görülüyor. Tek koşu; deneyde tekrarlarla ölçülmeli.
+
 ## Sırada
 
-1. Benchmark aracının iskeleti (`bench/`): önce HTTP, sonra ABP; Docker imajına eklenecek.
-2. M2: akış kontrolü, öncelik zamanlayıcısı ve LOWAT, push akışları; demo 3. adım.
-3. HTTP tabanında codec ablasyonu uçları (6. deney).
+1. Ölçüm aracı (`bench/cmd/abpbench`): HTTP ve ABP için aynı iş yükleri, gecikme histogramları, bayt/mesaj, bağlantı sayısı, JSONL çıktı; Docker imajına eklenecek.
+2. HTTP tabanında codec ablasyonu uçları (6. deney).
+3. Deney matrisi (`run_matrix.sh`) ve grafikler (`analysis/plots.py`).
+4. CI (GitHub Actions: vet, test -race, kısa fuzz).
 
 ## Bu makinede bilinen sorunlar
 

@@ -17,6 +17,7 @@ Son güncelleme: 4 Aralık 2026
 |---|---|---|
 | K3 | **Hata kodları, plandaki sırayla 0'dan numaralanır:** `NO_ERROR=0`, `PROTOCOL=1`, `FLOW_CONTROL=2`, `FRAME_SIZE=3`, `STREAM_CLOSED=4`, `REFUSED_STREAM=5`, `CANCELLED=6`, `UNKNOWN_SKILL=7`, `INTERNAL=8`, `UNSUPPORTED_VERSION=9`, `UNSUPPORTED_CODEC=10`. | Öğrenme rehberindeki çerçeve kurucusu da bu sırayı kullanıyor. `spec/PROTOCOL.md` ve `frame/types.go` bu değerleri kullanmalı. |
 | K4 | **Öncelik belirtilmeyen görevin varsayılan önceliği 5'tir** (0 en acil, 7 en önemsiz). | Belirtilmeyen işler ortanın biraz altında kalır. 0–4 arası, sıradan işlerin önüne geçmek isteyen görevlere ayrılır. |
+| K8 | **DATA gövdesinin kredisi, baytlar gelip tampona alındıkça iade edilir** (5 Aralık). TASK_UPDATE başının kredisi ise uygulama güncellemeyi okuyunca iade edilir. | Alıcı bir mesajın gövdesini tamamı gelene kadar bellekte biriktiriyor. Kredi uygulama okuyana kadar tutulsaydı, pencereden (64 KiB) büyük her gövde kilitlenirdi: gönderen kredi bekler, alıcı mesajın tamamını bekler. Sonuç: akış kontrolü, uygulamanın okumadığı güncellemeleri (ör. `generate` token'ları) sınırlar; büyük gövdeleri sınırlamaz. Spec §8'de yazılı. |
 
 ## Skills ve iş yükü
 

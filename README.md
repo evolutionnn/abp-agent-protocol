@@ -4,7 +4,7 @@ A proposal for a multiplexed binary protocol over TCP, designed for agent-to-age
 
 > **Project:** CSE 476  
 > **Layer:** Application layer over TCP  
-> **Status:** Implementation in progress (milestone M1). See [Implementation status](#implementation-status).
+> **Status:** Implementation in progress (milestones M1 and M2 done). See [Implementation status](#implementation-status).
 
 ## Motivation
 
@@ -45,9 +45,10 @@ The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATI
 | Payload codecs: MessagePack and JSON | [`codec/`](codec/) | Done |
 | Shared skills: `echo`, `blob`, `generate`, `progress` | [`agents/skills/`](agents/skills/) | Done |
 | HTTP/1.1, HTTP/2 and h2c baseline (JSON-RPC 2.0 + SSE) | [`baseline/`](baseline/) | Done; codec-ablation endpoints pending |
-| Connection runtime: handshake with pipelining, task streams, head + body, CANCEL/RST_STREAM, PING, TLS, FIFO writer | [`abp/`](abp/) | Done (M1) |
-| Flow control, priority scheduler, push streams, server-initiated tasks | `abp/` | Planned (M2) |
-| Demo agents A and B | [`agents/cmd/`](agents/cmd/) | Done for M1 (push step arrives with M2) |
+| Connection runtime: handshake with pipelining, task streams, head + body, CANCEL/RST_STREAM, PING, TLS | [`abp/`](abp/) | Done (M1) |
+| Flow control, priority scheduler, `TCP_NOTSENT_LOWAT`, push streams | [`abp/`](abp/) | Done (M2) |
+| Server-initiated tasks, GOAWAY | `abp/` | Not implemented (stretch) |
+| Demo agents A and B (all four demo steps) | [`agents/cmd/`](agents/cmd/) | Done |
 | Network emulation: Docker image, compose file, `netem.sh`, `link.sh` | [`bench/netem/`](bench/netem/) | Done |
 | Benchmark harness, experiment matrix, plots | `bench/`, `analysis/` | Planned |
 
@@ -79,14 +80,14 @@ go test -race ./...      # the same with the race detector (needs cgo)
 go vet ./...
 ```
 
-Run the ABP demo: agent B serves the skills, agent A connects, discovers them, runs a 1 MiB blob and a token stream at the same time on one connection, and cancels a long task:
+Run the ABP demo: agent B serves the skills; agent A connects, discovers them, runs a low-priority 1 MiB blob and a high-priority token stream at the same time on one connection, receives a push it never asked for, and cancels a long task:
 
 ```sh
 go run ./agents/cmd/agent-b -addr 127.0.0.1:7000
 go run ./agents/cmd/agent-a -addr 127.0.0.1:7000     # in a second terminal
 ```
 
-`agent-b -tls -cert-out cert.pem` serves over TLS; `agent-a -tls-cert cert.pem` connects to it. `-codec json` switches either side to JSON.
+`agent-b -tls -cert-out cert.pem` serves over TLS; `agent-a -tls-cert cert.pem` connects to it. `-codec json` switches either side to JSON. For experiment 5, `agent-b -no-priority` puts every stream on one level and `agent-b -lowat -1` turns `TCP_NOTSENT_LOWAT` off.
 
 Run the HTTP baseline server and call it:
 

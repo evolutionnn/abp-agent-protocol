@@ -4,7 +4,7 @@ This is the written protocol specification (proposal §4, plan §3). It describe
 
 Every byte sequence in §9 is checked by a test (`frame/golden_test.go`, `codec/codec_test.go`), so this document and the code cannot drift apart. If you change the wire format, change the test and this file in the same commit.
 
-Status markers: **[M1]** is implemented today, **[M2]** is specified but arrives with milestone M2, **[stretch]** is optional.
+Everything here is implemented in the reference implementation unless marked **[stretch]** (optional, not implemented) or **[not implemented]**.
 
 ## 1. Transport
 
@@ -40,8 +40,8 @@ Only CAPABILITIES, TASK_REQUEST and TASK_UPDATE are encoded with the sender's co
 | `0x01` | HELLO | 0 | fixed layout, §4 | no |
 | `0x02` | CAPABILITIES | 0 | codec: `[skills: [[name, desc, params_schema]]]` | no |
 | `0x03` | TASK_REQUEST | new ID; opens a task stream | codec: `[skill, priority, params, body_len, deadline_ms]` | no |
-| `0x04` | TASK_UPDATE | a task stream, or a new ID to open a push stream **[M2]** | codec: `[seq, progress, text, bin, body_len, related_stream]` | yes **[M2]** |
-| `0x05` | DATA | a stream whose last head frame announced a body | raw body bytes | yes **[M2]** |
+| `0x04` | TASK_UPDATE | a task stream, or a new ID to open a push stream | codec: `[seq, progress, text, bin, body_len, related_stream]` | yes |
+| `0x05` | DATA | a stream whose last head frame announced a body | raw body bytes | yes |
 | `0x06` | CANCEL | a stream | optional UTF-8 reason (≤ 1024 bytes) | no |
 | `0x07` | RST_STREAM | a stream | u32 error code (exactly 4 bytes) | no |
 | `0x08` | PING | 0 | 8 opaque bytes; the reply has ACK and echoes them | no |
@@ -93,7 +93,7 @@ A HELLO whose length does not match `agent_id_len` is `FRAME_SIZE`. Any other vi
 5. **Windows are at least 2 × `max_frame_size`,** so a full-size head frame always fits once the receiver returns credit.
 6. The first frame from either side must be HELLO (or a connection-level ERROR); anything else is `PROTOCOL`. A second HELLO is `PROTOCOL`. Only the server's HELLO carries ACK.
 7. A server closes a connection whose HELLO has not arrived within a timeout (10 s in the reference implementation).
-8. **[M2]** When the peer's HELLO arrives, add `peer.conn_window − 65 536` to the connection send window and `peer.stream_window − 65 536` to every open stream's send window.
+8. When the peer's HELLO arrives, add `peer.conn_window − 65 536` to the connection send window and `peer.stream_window − 65 536` to every open stream's send window.
 
 ## 5. Codecs and payloads
 
@@ -131,8 +131,9 @@ Example: a 1 MiB `echo` reply is `TASK_UPDATE{seq: 1, body_len: 1048576}` follow
 
 ### Kinds
 
-- **TASK_REQUEST opens a task stream.** The opener asks the peer to run a skill; the peer answers with TASK_UPDATEs (and DATA). In M1 only the client opens task streams; a TASK_REQUEST from the server is refused with `RST_STREAM(REFUSED_STREAM)`. **[M2]** Server-initiated tasks on even IDs.
-- **TASK_UPDATE on a new stream opens a push stream [M2]:** an unsolicited one-way stream of updates, optionally tied to a task by `related_stream`. In M1 it is refused with `RST_STREAM(REFUSED_STREAM)`.
+- **TASK_REQUEST opens a task stream.** The opener asks the peer to run a skill; the peer answers with TASK_UPDATEs (and DATA). Only the client opens task streams; a TASK_REQUEST from the server is refused with `RST_STREAM(REFUSED_STREAM)`. Server-initiated tasks on even IDs are **[not implemented]**.
+- **TASK_UPDATE on a new stream opens a push stream:** an unsolicited one-way stream of updates from the side that opened it (either side; the server on even IDs), optionally tied to a task by `related_stream`. The push is half-closed from the start: the receiver never sends on it, except CANCEL or RST_STREAM to stop it. The sender ends it with END_STREAM. Pushes count against `max_streams` and use credit. A receiver that does not accept pushes answers `RST_STREAM(REFUSED_STREAM)`.
+- Stream-opening frames (TASK_REQUEST, and the TASK_UPDATE that opens a push) leave a side in stream-ID order, so the peer always sees increasing IDs.
 
 ### Lifecycle
 
@@ -142,23 +143,41 @@ idle → open → half-closed (one side sent END_STREAM) → closed (both sent E
 
 - The client sends its request with END_STREAM on its last frame; the server answers with updates, END_STREAM on the last.
 - A peer may have at most `max_streams` streams open towards a side. A TASK_REQUEST beyond the limit gets `RST_STREAM(REFUSED_STREAM)`; the client may retry. A client waits instead of opening more than the server's `max_streams` (100 until the server's HELLO arrives).
-- Frames that arrive on a stream that is already closed are dropped. **[M2]** Their credit is still released (§8).
+- A stream stops counting against `max_streams` as soon as its side has queued its END_STREAM, so a peer that has just received the final update can open a new stream at once without being refused.
+- Frames that arrive on a stream that is already closed are dropped. Their credit is still released (§8).
 
 ### Cancellation
 
 - **CANCEL** is an application-level "please stop". The task's handler is told to stop and may still send a final update, or ends the stream with `ERROR(CANCELLED)`.
 - **RST_STREAM** aborts the stream immediately with an error code. No more frames follow on it. A client whose call is abandoned sends `RST_STREAM(CANCELLED)`.
 
-## 8. Flow control and priority [M2]
+## 8. Flow control and priority
 
-These rules are specified now; the M1 runtime validates WINDOW_UPDATE frames but does not enforce windows, and sends frames in FIFO order.
+### Flow control
 
 - Only TASK_UPDATE and DATA payloads use credit. Control frames and TASK_REQUEST do not; opening tasks is bounded by `max_streams`.
-- The sender subtracts a frame's payload length from the stream and connection windows when it sends it, and adds increments from WINDOW_UPDATE.
-- The receiver charges every TASK_UPDATE and DATA frame to the connection window on arrival, whatever its stream's state, and releases the credit at once if the stream is closed, reset or refused. When it resets a stream it releases everything still unread in that stream's queue.
-- The receiver sends a WINDOW_UPDATE once consumed bytes pass half the initial window, per stream and per connection.
-- Sending beyond the window is `ERROR(FLOW_CONTROL)` and the connection closes.
-- Scheduler: control frames first; then strict priority levels 0..7; byte-based deficit round-robin (16 KiB quantum) within a level; a lower level gets one quantum after every 1 MiB of higher-level traffic. A stream is eligible only if both windows cover its next frame (a whole TASK_UPDATE, or 1 byte of DATA).
+- The sender subtracts a frame's payload length from the stream and connection windows when it sends it, and adds increments from WINDOW_UPDATE. A WINDOW_UPDATE that takes a window above 2³¹−1 is `FLOW_CONTROL`. A WINDOW_UPDATE for a stream that has ended is ignored.
+- The receiver charges every TASK_UPDATE and DATA frame to the connection window on arrival, whatever its stream's state, and to the stream window if the stream is open. Data beyond either window is `ERROR(FLOW_CONTROL)` and the connection closes.
+- **When credit comes back:**
+  - a TASK_UPDATE head: when the application reads the update;
+  - DATA body bytes: as they arrive. The receiver buffers a whole body before handing the message over, so holding the credit until then would deadlock every body larger than the window (team decision K8);
+  - frames on closed, reset or refused streams: at once;
+  - everything still unread on a stream the receiver ends: at once. Without this rule every cancellation leaks connection credit until the connection stalls.
+- The receiver sends a WINDOW_UPDATE once released bytes pass half the initial window, separately per stream and per connection. A stream that has received END_STREAM gets no more stream-level WINDOW_UPDATEs.
+
+### Scheduler (sender side)
+
+A side's writer asks the scheduler for one frame at a time, in this order:
+
+1. Control frames (HELLO, CAPABILITIES, PING, WINDOW_UPDATE, CANCEL, RST_STREAM, ERROR), FIFO.
+2. Stream-opening frames, FIFO, so stream IDs stay in order. A push opener also waits for credit.
+3. Stream frames by priority level, strictly from 0 (most urgent) to 7. The level is the task's `priority` (or the push's), default 5.
+4. Within a level, byte-based deficit round-robin with a 16 KiB quantum; a stream may overdraw by one frame.
+5. A lower level that had sendable data while 1 MiB of higher-level traffic went out gets one quantum.
+
+A stream is eligible only if both windows cover its next frame: a whole TASK_UPDATE (it cannot be split), or 1 byte of DATA. A body is cut into DATA frames only when its turn comes, to at most `min(rest of body, peer max_frame_size, stream window, connection window)`.
+
+Priority only works while frames wait in the scheduler. The reference implementation therefore keeps its write buffer to about one frame, writes one frame per `Write` call, and on Linux sets `TCP_NOTSENT_LOWAT` (32 KiB by default) so the kernel does not hold megabytes of already-chosen bytes. An urgent frame then waits for at most one frame being written, plus the low-water mark, plus whatever the network itself has queued.
 
 ## 9. Golden vectors
 
