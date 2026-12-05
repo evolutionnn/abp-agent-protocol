@@ -51,7 +51,7 @@ The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATI
 | Demo agents A and B (all four demo steps) | [`agents/cmd/`](agents/cmd/) | Done |
 | Network emulation: Docker image, compose file, `netem.sh`, `link.sh` | [`bench/netem/`](bench/netem/) | Done |
 | Benchmark harness `abpbench`: throughput, latency and TTFB percentiles, bytes per task, TCP connections, CPU, JSONL output | [`bench/`](bench/) | Done for the unary, bulk, stream and hol (experiment 5) workloads on all protocols; the push workload (experiment 7) is still to add |
-| Experiment matrix, plots | `bench/netem/`, `analysis/` | Planned |
+| Experiment matrix (`run_matrix.sh`) and plots (`analysis/plots.py`) | [`bench/netem/`](bench/netem/), [`analysis/`](analysis/) | Done; the full runs are next |
 
 ## Repository layout
 
@@ -71,6 +71,7 @@ internal/countconn/     counts bytes and connections beneath TLS
 bench/cmd/abpbench/     the benchmark command: server, client, local
 bench/harness/          the benchmark server, closed-loop client and result schema
 bench/netem/            Docker containers and tc-netem scripts for the network experiments
+analysis/               plots.py: figures and summary.csv from the results
 docs/                   decisions, progress log, learning guide (Turkish)
 ```
 
@@ -119,6 +120,15 @@ Emulate a slow, lossy network between two containers (needs Docker; details in [
 docker compose -f bench/netem/docker-compose.yml up -d --build
 sh bench/netem/link.sh set 50 1      # 50 ms RTT, 1 % loss per direction
 sh bench/netem/link.sh check
+```
+
+Run the experiment matrix overnight and plot it (details in [bench/netem/README.md](bench/netem/README.md#the-experiment-matrix-run_matrixsh)):
+
+```sh
+DRY_RUN=1 sh bench/netem/run_matrix.sh          # what it would run, and how long
+QUICK=1 sh bench/netem/run_matrix.sh            # the reduced matrix
+pip install -r analysis/requirements.txt
+python analysis/plots.py bench/results/<run>
 ```
 
 Fuzz the frame decoder (each target for 30 seconds):

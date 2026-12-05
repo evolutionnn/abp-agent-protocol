@@ -15,6 +15,8 @@ x-node: &node
   cap_add: [NET_ADMIN] # needed for tc
   networks: [benchnet]
   init: true
+  # Results (and the h2 test certificate) land in bench/results on the host.
+  volumes: ["../results:/results"]
 
 services:
   server:

@@ -154,4 +154,5 @@ The admin endpoint, `GET /stats` on `-admin`, returns the server's CPU time, byt
 - Push delivery (experiment 7): ABP push streams exist; the workload does not yet.
 - `tcpi_notsent_bytes` samples on the admin endpoint. Until then, check the server's backlog by hand: `ss -tin state established '( sport = :9001 )'` inside the server container shows `notsent`.
 - MessagePack over HTTP (experiment 6): needs the codec-ablation endpoints in `baseline/`.
-- `run_matrix.sh` and the plots.
+
+The experiment matrix is `bench/netem/run_matrix.sh` ([netem/README.md](netem/README.md#the-experiment-matrix-run_matrixsh)); the figures come from `analysis/plots.py`.

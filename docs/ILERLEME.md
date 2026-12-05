@@ -241,9 +241,19 @@ Yorum:
 - **ABP arka plan verimi de en yüksek** (2,31 MB/s ≈ 18,5 Mbit/s); h2c'nin JSON+base64 ve h1'in bağlantı paylaşımı daha az veri taşıyor.
 - **Not:** 11. adımdaki ilk `abpbench` ölçümleri de LOWAT olmadan yapılmıştı; o koşular sınırsız bağlantıda `unary` olduğu için etkisi küçük, ama raporlanacak sayılar yeniden ölçülmeli.
 
+### 13. Deney matrisi ve grafikler — `bench/netem/run_matrix.sh`, `analysis/plots.py` (5 Ara)
+
+- **`run_matrix.sh`:** 1–6. deneyleri (plan §4.7) konteynerler arasında `abpbench` ile gözetimsiz koşturur. Her protokol ve ABP varyantı için bir sunucu başlatır, her hücre için netem'i ayarlar, başarısız koşuyu bir kez tekrarlar, sonunda başarısızları listeler. Ayarlar ortam değişkenleriyle: `EXPERIMENTS`, `REPEATS`, `DURATION`, `HOL_DURATION`, `PROTOS`, `BULK_STREAMS`, `QUICK=1`, `DRY_RUN=1`. Ayrıntı: [../bench/netem/README.md](../bench/netem/README.md#the-experiment-matrix-run_matrixsh).
+- **Süre:** tam matris ~13,5 saat (tek geceye sığmaz; iki geceye bölün: `EXPERIMENTS="1 2 5 6"` ~7 saat, `EXPERIMENTS="3 4"` ~6,5 saat). `QUICK=1` ~8,7 saat.
+- **Sonuçlar** `bench/results/<koşu>/exp<N>.jsonl` dosyalarına yazılır; konteynerler bu klasörü `/results` olarak paylaşıyor.
+- **`analysis/plots.py`:** tekrarların ortancası ve min/max hata çubuklarıyla plan §4.9'daki grafikler: 1. deney verim ve p99 – eşzamanlılık; 2. deney görev başına bayt ve ek yük oranı – yük boyutu (metin/ikili); 3. deney ABP/h2c ve ABP/h1 p99 oranı ısı haritası ve p99 – kayıp; 4. deney TTFB – RTT; 5. deney sonda p50/p99 çubukları (varyant × kayıp, referans çizgisiyle); 6. deney codec karşılaştırması. Ayrıca `summary.csv` (grafiklerin arkasındaki tablo). Renkler renk körlüğü testinden geçirildi; her seri ayrıca kendi işaretini taşıyor.
+- **Eksik:** 6. deneyde HTTP üzerinden MessagePack (taban tarafındaki codec uçları); 7. deney.
+
+Durum: betik kuru çalıştırmada (`DRY_RUN=1`) doğrulandı; küçük bir gerçek deneme matrisi (1 tekrar, 2 s pencereler) çalışıyor, sonucu buraya eklenecek.
+
 ## Sırada
 
-1. `bench/netem/run_matrix.sh`: deney matrisini `abpbench` ile gece boyu koşturacak betik (5. deney 60 s, 5 tekrar, kayıp %0/1/5, `-bulk-streams` 2 ve 8); `analysis/plots.py`.
+1. Deney matrisini gerçek ayarlarla koşturmak (iki gece) ve grafikleri rapora almak.
 2. 7. deney için `push` iş yükü (ABP push ↔ `GET /events`).
 3. HTTP tabanında codec ablasyonu uçları (6. deney); `abpbench -codec msgpack` HTTP için de açılacak.
 4. Yönetici uç noktasına `tcpi_notsent_bytes` örnekleri.
