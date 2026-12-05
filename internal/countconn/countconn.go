@@ -64,6 +64,12 @@ func (cn *conn) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// NetConn returns the wrapped connection, like tls.Conn.NetConn. ABP uses
+// it to reach the TCP socket beneath the counter and set
+// TCP_NOTSENT_LOWAT; without it the option was silently skipped in every
+// benchmark run.
+func (cn *conn) NetConn() net.Conn { return cn.Conn }
+
 // DialFunc dials a connection, like net.Dialer.DialContext.
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
