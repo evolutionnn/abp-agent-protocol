@@ -56,16 +56,30 @@ const (
 	// Stream asks generate for Updates tokens, the first at once and then
 	// one every TokenDelay. It records TTFB as well as latency.
 	Stream Workload = "stream"
+	// Hol is experiment 5 (head-of-line blocking and priority, §4.7):
+	// BulkStreams workers fetch BulkSize blobs back to back at priority 7
+	// for the whole run, while urgent Payload-byte echo probes go out at
+	// priority 0 on a timer, ProbeRate per second, whatever the load. The
+	// probes are the measured tasks; their latency counts from the time
+	// each probe was due, so a stalled probe cannot hide the ones behind
+	// it. The bulk transfer is reported as Metrics.Background.
+	Hol Workload = "hol"
 )
 
 // ParseWorkload converts a flag value to a Workload.
 func ParseWorkload(s string) (Workload, error) {
 	switch w := Workload(strings.ToLower(s)); w {
-	case Unary, Bulk, Stream:
+	case Unary, Bulk, Stream, Hol:
 		return w, nil
 	}
-	return "", fmt.Errorf("unknown workload %q (want unary, bulk or stream)", s)
+	return "", fmt.Errorf("unknown workload %q (want unary, bulk, stream or hol)", s)
 }
+
+// Priorities the hol workload uses (ABP only; HTTP has no priority signal).
+const (
+	probePriority = 0
+	bulkPriority  = 7
+)
 
 // ClientConfig configures one benchmark run.
 type ClientConfig struct {
@@ -94,6 +108,11 @@ type ClientConfig struct {
 	// Updates and TokenDelay shape the stream workload.
 	Updates    int
 	TokenDelay time.Duration
+	// ProbeRate (probes per second), BulkStreams and BulkSize shape the hol
+	// workload. Defaults: 50, 2 and 1 MiB (§4.7, Exp 5).
+	ProbeRate   float64
+	BulkStreams int
+	BulkSize    int
 
 	// Warmup runs before the measurement window and is not measured.
 	Warmup time.Duration
@@ -126,6 +145,18 @@ func (c *ClientConfig) setDefaults() error {
 	if c.Workload == Stream && c.Updates <= 0 {
 		c.Updates = skills.DefaultTokens
 	}
+	if c.Workload == Hol {
+		if c.ProbeRate <= 0 {
+			c.ProbeRate = 50
+		}
+		if c.BulkStreams <= 0 {
+			c.BulkStreams = 2
+		}
+		if c.BulkSize <= 0 {
+			c.BulkSize = 1 << 20
+		}
+		c.Concurrency = c.BulkStreams
+	}
 	if c.Duration <= 0 {
 		return errors.New("duration must be positive")
 	}
@@ -139,8 +170,9 @@ func (c *ClientConfig) setDefaults() error {
 }
 
 // transport runs one task: it calls skill and passes each update to fn.
+// prio is the task's priority; only ABP sends it.
 type transport interface {
-	run(ctx context.Context, skill string, p skills.Params, fn func(skills.Update) error) error
+	run(ctx context.Context, skill string, p skills.Params, prio uint8, fn func(skills.Update) error) error
 	dials() int64
 	settings() map[string]any
 	close()
@@ -177,6 +209,11 @@ func Run(ctx context.Context, cfg ClientConfig) (*Result, error) {
 		res.Params.Updates = cfg.Updates
 		res.Params.TokenDelayMS = int(cfg.TokenDelay / time.Millisecond)
 	}
+	if cfg.Workload == Hol {
+		res.Params.ProbeRate = cfg.ProbeRate
+		res.Params.BulkStreams = cfg.BulkStreams
+		res.Params.BulkSize = cfg.BulkSize
+	}
 	if cfg.Proto == ProtoH1 {
 		res.Params.H1Pool = cfg.H1Pool
 		if res.Params.H1Pool == 0 {
@@ -195,13 +232,13 @@ func Run(ctx context.Context, cfg ClientConfig) (*Result, error) {
 		return nil, err
 	}
 	defer tr.close()
-	if err := tr.run(ctx, "echo", skills.Params{Data: []byte("warmup")}, func(skills.Update) error { return nil }); err != nil {
+	if err := tr.run(ctx, "echo", skills.Params{Data: []byte("warmup")}, frame.DefaultPriority, func(skills.Update) error { return nil }); err != nil {
 		return nil, fmt.Errorf("first call: %w", err)
 	}
 	res.Metrics.ConnectUS = float64((mono() - t0).Nanoseconds()) / 1e3
 	res.Settings = tr.settings()
 
-	task := newTask(cfg)
+	mainTask := newTask(cfg)
 	// Wire bytes are counted from here until every worker has stopped, and
 	// divided by every task that finished in that span. Counting them only
 	// inside the window would blur the ratio with the tasks in flight at
@@ -239,19 +276,37 @@ func Run(ctx context.Context, cfg ClientConfig) (*Result, error) {
 		s1 = take()
 	}()
 
-	workers := make([]*workerStats, cfg.Concurrency)
+	// workers produce the measured tasks; background workers (hol) only
+	// produce load, reported separately.
+	var workers, background []*workerStats
 	var wg sync.WaitGroup
-	for i := range workers {
-		w := &workerStats{lat: newHist()}
-		if cfg.Workload == Stream {
-			w.ttfb = newHist()
+	closedLoop := func(t task, n int) []*workerStats {
+		out := make([]*workerStats, n)
+		for i := range out {
+			w := &workerStats{lat: newHist()}
+			if cfg.Workload == Stream {
+				w.ttfb = newHist()
+			}
+			out[i] = w
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				w.loop(ctx, tr, t, ws, we)
+			}()
 		}
-		workers[i] = w
+		return out
+	}
+	if cfg.Workload == Hol {
+		background = closedLoop(bulkTask(cfg), cfg.BulkStreams)
+		probe := &workerStats{lat: newHist()}
+		workers = []*workerStats{probe}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			w.loop(ctx, tr, task, ws, we)
+			probe.probeLoop(ctx, tr, mainTask, cfg.ProbeRate, start, ws, we)
 		}()
+	} else {
+		workers = closedLoop(mainTask, cfg.Concurrency)
 	}
 
 	// Wait for the window to close, then give in-flight tasks a grace
@@ -279,6 +334,21 @@ func Run(ctx context.Context, cfg ClientConfig) (*Result, error) {
 	}
 	m := &res.Metrics
 	var allTasks, allPayload int64
+	if len(background) > 0 {
+		bg := &Background{}
+		for _, w := range background {
+			allTasks += w.allTasks
+			allPayload += w.allPayload
+			bg.Tasks += w.tasks
+			bg.Errors += w.errors
+			bg.PayloadBytes += w.payload
+		}
+		bg.PayloadMBPerS = float64(bg.PayloadBytes) / 1e6 / (we - ws).Seconds()
+		m.Background = bg
+		if bg.Errors > 0 {
+			res.Failures = append(res.Failures, fmt.Sprintf("%d background tasks failed", bg.Errors))
+		}
+	}
 	for _, w := range workers {
 		allTasks += w.allTasks
 		allPayload += w.allPayload
@@ -324,6 +394,10 @@ func Run(ctx context.Context, cfg ClientConfig) (*Result, error) {
 		case s1.serverErr != nil:
 			res.Warnings = append(res.Warnings, "server stats: "+s1.serverErr.Error())
 		default:
+			if s1.server.ABP != nil {
+				res.Settings["server_priority"] = s1.server.ABP.Priority
+				res.Settings["server_not_sent_lowat"] = s1.server.ABP.NotSentLowat
+			}
 			d := s1.server.Snapshot.Sub(s0.server.Snapshot)
 			sw := &ServerWindow{BytesIn: d.BytesIn, BytesOut: d.BytesOut, Conns: d.Conns, Goroutines: s1.server.Goroutines}
 			if s0.server.CPUOK && s1.server.CPUOK {
@@ -403,6 +477,7 @@ func sleepFor(ctx context.Context, d time.Duration) bool {
 type task struct {
 	skill string
 	p     skills.Params
+	prio  uint8
 	// reqBytes is the payload the request carries.
 	reqBytes int64
 	// verify checks the response: total data bytes and number of updates.
@@ -415,6 +490,7 @@ func newTask(cfg ClientConfig) task {
 		want := int64(cfg.Payload)
 		return task{
 			skill: "blob",
+			prio:  frame.DefaultPriority,
 			p:     skills.Params{Size: cfg.Payload, Kind: cfg.PayloadKind},
 			verify: func(n int64, _ int) error {
 				if n != want {
@@ -427,6 +503,7 @@ func newTask(cfg ClientConfig) task {
 		want := cfg.Updates
 		return task{
 			skill: "generate",
+			prio:  frame.DefaultPriority,
 			p:     skills.Params{Tokens: cfg.Updates, TokenDelayMS: int(cfg.TokenDelay / time.Millisecond)},
 			verify: func(_ int64, u int) error {
 				if u != want {
@@ -435,12 +512,17 @@ func newTask(cfg ClientConfig) task {
 				return nil
 			},
 		}
-	default: // Unary
+	default: // Unary, and the hol workload's probes
 		data := skills.MakePayload(cfg.Payload, cfg.PayloadKind, 1)
 		want := int64(len(data))
+		prio := frame.DefaultPriority
+		if cfg.Workload == Hol {
+			prio = probePriority
+		}
 		return task{
 			skill:    "echo",
 			p:        skills.Params{Data: data, DataKind: cfg.PayloadKind},
+			prio:     prio,
 			reqBytes: want,
 			verify: func(n int64, _ int) error {
 				if n != want {
@@ -452,8 +534,61 @@ func newTask(cfg ClientConfig) task {
 	}
 }
 
-// workerStats is one closed-loop worker's share of the results. Each
-// worker owns its histograms, so recording needs no lock.
+// bulkTask is the hol workload's background load: BulkSize binary bytes
+// from blob at the lowest priority.
+func bulkTask(cfg ClientConfig) task {
+	want := int64(cfg.BulkSize)
+	return task{
+		skill: "blob",
+		prio:  bulkPriority,
+		p:     skills.Params{Size: cfg.BulkSize, Kind: skills.Binary},
+		verify: func(n int64, _ int) error {
+			if n != want {
+				return fmt.Errorf("blob returned %d bytes, want %d", n, want)
+			}
+			return nil
+		},
+	}
+}
+
+// probeLoop sends one probe every 1/rate seconds from start until the
+// window closes, each in its own goroutine, so a slow probe never delays
+// the next (open loop). A probe is measured if it was due inside the
+// window, and its latency counts from when it was due, not from when it
+// actually left, which avoids coordinated omission (§4.6).
+func (w *workerStats) probeLoop(ctx context.Context, tr transport, t task, rate float64, start, ws, we time.Duration) {
+	interval := time.Duration(float64(time.Second) / rate)
+	var mu sync.Mutex
+	var pwg sync.WaitGroup
+	defer pwg.Wait()
+	for i := 0; ; i++ {
+		due := start + time.Duration(i)*interval
+		if due >= we || !sleepUntil(ctx, due) {
+			return
+		}
+		pwg.Add(1)
+		go func() {
+			defer pwg.Done()
+			var data int64
+			var updates int
+			err := tr.run(ctx, t.skill, t.p, t.prio, func(u skills.Update) error {
+				updates++
+				data += int64(len(u.Data))
+				return nil
+			})
+			end := mono()
+			if err == nil {
+				err = t.verify(data, updates)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			w.record(ctx, t, err, data, due, end, due >= ws && due < we, 0)
+		}()
+	}
+}
+
+// workerStats is one worker's share of the results. A closed-loop worker
+// owns its histograms, so recording needs no lock; the probe loop locks.
 type workerStats struct {
 	lat, ttfb  *hdrhistogram.Histogram
 	tasks      int64 // finished inside the window
@@ -475,7 +610,7 @@ func (w *workerStats) loop(ctx context.Context, tr transport, t task, ws, we tim
 		var first time.Duration
 		var data int64
 		var updates int
-		err := tr.run(ctx, t.skill, t.p, func(u skills.Update) error {
+		err := tr.run(ctx, t.skill, t.p, t.prio, func(u skills.Update) error {
 			if updates == 0 {
 				first = mono()
 			}
@@ -487,30 +622,40 @@ func (w *workerStats) loop(ctx context.Context, tr transport, t task, ws, we tim
 		if err == nil {
 			err = t.verify(data, updates)
 		}
-		if err == nil {
-			w.allTasks++
-			w.allPayload += t.reqBytes + data
-		}
-		if end < ws || end > we {
-			continue
-		}
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			w.errors++
-			if len(w.errSamples) < 5 {
-				w.errSamples = append(w.errSamples, err.Error())
-			}
-			continue
-		}
-		w.tasks++
-		w.payload += t.reqBytes + data
-		recordUS(w.lat, end-start)
-		if w.ttfb != nil {
-			recordUS(w.ttfb, first-start)
+		if !w.record(ctx, t, err, data, start, end, end >= ws && end <= we, first) {
+			return
 		}
 	}
+}
+
+// record accounts for one finished task. measured says whether it counts
+// toward the window's metrics. It returns false if the run is being
+// cancelled.
+func (w *workerStats) record(ctx context.Context, t task, err error, data int64, start, end time.Duration, measured bool, first time.Duration) bool {
+	if err == nil {
+		w.allTasks++
+		w.allPayload += t.reqBytes + data
+	}
+	if !measured {
+		return true
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return false
+		}
+		w.errors++
+		if len(w.errSamples) < 5 {
+			w.errSamples = append(w.errSamples, err.Error())
+		}
+		return true
+	}
+	w.tasks++
+	w.payload += t.reqBytes + data
+	recordUS(w.lat, end-start)
+	if w.ttfb != nil {
+		recordUS(w.ttfb, first-start)
+	}
+	return true
 }
 
 func newTransport(ctx context.Context, cfg ClientConfig, counter *countconn.Counter) (transport, error) {
@@ -535,7 +680,7 @@ func newTransport(ctx context.Context, cfg ClientConfig, counter *countconn.Coun
 
 type httpTransport struct{ c *httpclient.Client }
 
-func (h *httpTransport) run(ctx context.Context, skill string, p skills.Params, fn func(skills.Update) error) error {
+func (h *httpTransport) run(ctx context.Context, skill string, p skills.Params, _ uint8, fn func(skills.Update) error) error {
 	if skill == "generate" {
 		return h.c.Stream(ctx, skill, p, fn)
 	}
@@ -586,8 +731,8 @@ func dialABP(ctx context.Context, cfg ClientConfig, counter *countconn.Counter) 
 	return &abpTransport{conn: conn, cfg: acfg, tls: cfg.TLS != nil, ndial: 1}, nil
 }
 
-func (a *abpTransport) run(ctx context.Context, skill string, p skills.Params, fn func(skills.Update) error) error {
-	return abpskills.Stream(ctx, a.conn, skill, p, fn)
+func (a *abpTransport) run(ctx context.Context, skill string, p skills.Params, prio uint8, fn func(skills.Update) error) error {
+	return abpskills.Stream(ctx, a.conn, skill, p, fn, abp.WithPriority(prio))
 }
 func (a *abpTransport) dials() int64 { return a.ndial }
 func (a *abpTransport) settings() map[string]any {
@@ -600,10 +745,8 @@ func (a *abpTransport) settings() map[string]any {
 		"codec":          a.cfg.Codec.String(),
 		"tls":            a.tls,
 		"inline_max":     frame.InlineMax,
-		// M1 sends frames in FIFO order; M2 adds the priority scheduler
-		// and flow control.
-		"scheduler":    "fifo",
-		"flow_control": false,
+		"scheduler":      "priority",
+		"flow_control":   true,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

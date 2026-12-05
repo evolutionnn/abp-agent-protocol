@@ -34,6 +34,11 @@ type ServerConfig struct {
 	TLS *tls.Config
 	// Codec is the codec ABP sends with. Ignored by HTTP, which uses JSON.
 	Codec frame.Codec
+	// DisablePriority and NotSentLowat are ABP's experiment 5 switches
+	// (abp.Config): priority off puts every stream on one level; lowat 0 is
+	// the default 32 KiB, -1 turns TCP_NOTSENT_LOWAT off.
+	DisablePriority bool
+	NotSentLowat    int
 }
 
 // Server is a running benchmark server: the built-in skills over one
@@ -58,6 +63,15 @@ type ServerStats struct {
 	CPUSysS    float64 `json:"cpu_sys_s"`
 	countconn.Snapshot
 	Goroutines int `json:"goroutines"`
+	// ABP holds the ABP server's scheduler settings, so the client can
+	// record them with the result. Nil for HTTP.
+	ABP *ABPServerSettings `json:"abp,omitempty"`
+}
+
+// ABPServerSettings are the ABP server's experiment 5 switches.
+type ABPServerSettings struct {
+	Priority     bool `json:"priority"`
+	NotSentLowat int  `json:"not_sent_lowat"` // bytes; -1 means off
 }
 
 // StartServer starts listening and serving. Close stops it.
@@ -78,7 +92,10 @@ func StartServer(cfg ServerConfig) (*Server, error) {
 
 	switch cfg.Proto {
 	case ProtoABP:
-		srv := abp.NewServer(abp.BenchConfig("abpbench-server", cfg.Codec))
+		acfg := abp.BenchConfig("abpbench-server", cfg.Codec)
+		acfg.DisablePriority = cfg.DisablePriority
+		acfg.NotSentLowat = cfg.NotSentLowat
+		srv := abp.NewServer(acfg)
 		abpskills.Register(srv, skills.Default())
 		ln := s.ln
 		if cfg.TLS != nil {
@@ -134,7 +151,7 @@ func (s *Server) startAdmin() error {
 // Stats returns the server's current counters.
 func (s *Server) Stats() ServerStats {
 	u, sy, ok := processCPU()
-	return ServerStats{
+	st := ServerStats{
 		Proto:      string(s.cfg.Proto),
 		TimeUnixNS: time.Now().UnixNano(),
 		CPUOK:      ok,
@@ -143,6 +160,14 @@ func (s *Server) Stats() ServerStats {
 		Snapshot:   s.counter.Snapshot(),
 		Goroutines: runtime.NumGoroutine(),
 	}
+	if s.cfg.Proto == ProtoABP {
+		lowat := s.cfg.NotSentLowat
+		if lowat == 0 {
+			lowat = abp.DefaultNotSentLowat
+		}
+		st.ABP = &ABPServerSettings{Priority: !s.cfg.DisablePriority, NotSentLowat: lowat}
+	}
+	return st
 }
 
 // Addr is the address the measured protocol listens on.

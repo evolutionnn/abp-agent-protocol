@@ -90,6 +90,8 @@ func runServer(ctx context.Context, args []string) error {
 		certOut  = fs.String("cert-out", "", "write the self-signed certificate here for clients")
 		certHost = fs.String("cert-hosts", "", "comma-separated names and IPs for the self-signed certificate (default: localhost, 127.0.0.1, ::1); add the name clients dial, e.g. server")
 		codecArg = fs.String("codec", "msgpack", "codec ABP sends with: msgpack or json")
+		noPrio   = fs.Bool("no-priority", false, "ABP: put every stream on one priority level (experiment 5, priority off)")
+		lowat    = fs.Int("lowat", 0, "ABP: TCP_NOTSENT_LOWAT in bytes on Linux; 0 = default 32 KiB, -1 = off (experiment 5)")
 	)
 	fs.Parse(args)
 
@@ -101,7 +103,7 @@ func runServer(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg := harness.ServerConfig{Proto: p, Addr: *addr, AdminAddr: *admin, Codec: cd}
+	cfg := harness.ServerConfig{Proto: p, Addr: *addr, AdminAddr: *admin, Codec: cd, DisablePriority: *noPrio, NotSentLowat: *lowat}
 	if p == harness.ProtoH2 {
 		*useTLS = true
 	}
@@ -140,12 +142,17 @@ func runClient(ctx context.Context, args []string, local bool) (bool, error) {
 		tlsCert     = fs.String("tls-cert", "", "trust this PEM certificate (from abpbench server -cert-out; client only)")
 		codecArg    = fs.String("codec", "", "payload codec: msgpack or json (default: msgpack for abp, json for HTTP)")
 		h1Pool      = fs.Int("h1-pool", 0, "HTTP/1.1 connection pool (0: 6, -1: unbounded)")
-		workload    = fs.String("workload", "unary", "workload: unary (echo), bulk (blob) or stream (generate)")
+		workload    = fs.String("workload", "unary", "workload: unary (echo), bulk (blob), stream (generate) or hol (experiment 5: bulk background + fixed-rate probes)")
 		concurrency = fs.Int("concurrency", 10, "closed-loop workers, each keeping one task outstanding")
 		payload     = fs.Int("payload", 1024, "payload size in bytes (unary, bulk)")
 		kind        = fs.String("payload-kind", "text", "payload kind: text or binary (unary, bulk)")
 		updates     = fs.Int("updates", 50, "tokens per task (stream)")
 		tokenDelay  = fs.Duration("token-delay", 20*time.Millisecond, "delay between tokens (stream)")
+		probeRate   = fs.Float64("probe-rate", 50, "probes per second (hol); each probe is a -payload byte echo at priority 0")
+		bulkStreams = fs.Int("bulk-streams", 2, "background streams fetching blobs back to back at priority 7 (hol)")
+		bulkSize    = fs.Int("bulk-size", 1<<20, "size of each background blob in bytes (hol)")
+		noPrio      = fs.Bool("no-priority", false, "local + abp only: run the server with priority off")
+		lowat       = fs.Int("lowat", 0, "local + abp only: the server's TCP_NOTSENT_LOWAT (0 default, -1 off)")
 		duration    = fs.Duration("duration", 30*time.Second, "measurement window")
 		warmup      = fs.Duration("warmup", 5*time.Second, "warmup before the window, not measured")
 		out         = fs.String("out", "", "append the result as one JSON line to this file (default: stdout); histograms go to <name>.hist.jsonl")
@@ -158,6 +165,7 @@ func runClient(ctx context.Context, args []string, local bool) (bool, error) {
 		Addr: *addr, AdminAddr: *admin, H1Pool: *h1Pool,
 		Concurrency: *concurrency, Payload: *payload, PayloadKind: skills.Kind(*kind),
 		Updates: *updates, TokenDelay: *tokenDelay,
+		ProbeRate: *probeRate, BulkStreams: *bulkStreams, BulkSize: *bulkSize,
 		Duration: *duration, Warmup: *warmup, Commit: *commit,
 	}
 	var err error
@@ -185,7 +193,8 @@ func runClient(ctx context.Context, args []string, local bool) (bool, error) {
 	}
 
 	if local {
-		scfg := harness.ServerConfig{Proto: cfg.Proto, Addr: "127.0.0.1:0", AdminAddr: "127.0.0.1:0", Codec: cfg.Codec}
+		scfg := harness.ServerConfig{Proto: cfg.Proto, Addr: "127.0.0.1:0", AdminAddr: "127.0.0.1:0", Codec: cfg.Codec,
+			DisablePriority: *noPrio, NotSentLowat: *lowat}
 		if *useTLS {
 			pair, err := tlsutil.SelfSigned()
 			if err != nil {
@@ -252,6 +261,9 @@ func printSummary(r *harness.Result) {
 	log.Printf("%s %s c=%d: %d tasks, %.0f tasks/s, %.2f MB/s, p50 %.2f ms p99 %.2f ms,%s %.0f B/task (x%.2f), %d conns [%s]",
 		r.Params.Proto, r.Params.Workload, r.Params.Concurrency, m.Tasks, m.TasksPerS, m.PayloadMBPerS,
 		m.LatencyUS.P50/1e3, m.LatencyUS.P99/1e3, ttfb, m.Wire.BytesPerTask, m.Wire.OverheadRatio, m.TCPConns, status)
+	if b := m.Background; b != nil {
+		log.Printf("  background: %d bulk tasks, %.2f MB/s; the tasks above are the probes", b.Tasks, b.PayloadMBPerS)
+	}
 	for _, w := range r.Warnings {
 		log.Printf("warning: %s", w)
 	}

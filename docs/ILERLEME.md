@@ -8,7 +8,7 @@ Bu dosya, projede her adımda ne yapıldığını, nasıl çalıştırılıp tes
 |---|---|---|
 | Adım 0: ilk gün sözleşmesi, netem doğrulaması | 4–5 Ara | ✅ Bitti |
 | M1: codec, HELLO, FIFO çoğullayıcı, baş + gövde, skills, HTTP tabanı | 6–9 Ara | ✅ Bitti (4 Ara): A ajanı B'den akışlı bir görevi ABP üzerinden alıyor |
-| M2: akış kontrolü, zamanlayıcı ve LOWAT, push, TLS; düzenek üç protokolü de çalıştırır | 10–12 Ara | 🟡 Protokol kısmı ve ölçüm aracı bitti (5 Ara); 5. ve 7. deneyler için sonda ve push iş yükleri kaldı |
+| M2: akış kontrolü, zamanlayıcı ve LOWAT, push, TLS; düzenek üç protokolü de çalıştırır | 10–12 Ara | ✅ Bitti (5 Ara): protokol, ölçüm aracı ve 5. deneyin iş yükü. 7. deneyin `push` iş yükü (stretch) kaldı |
 | M3: tam deney matrisi | 14–18 Ara | ⏳ |
 | M4: son koşular, grafikler, kod dondurma | 19–20 Ara | ⏳ |
 
@@ -212,13 +212,42 @@ h1'in değeri beklenen sınır: 6 bağlantı / 50 ms = 120 görev/s. Bu tek bir 
 
 Eksik (M2 ve sonrası): sabit hızlı sonda ve açık döngü yük (5. deney), push (7. deney), `tcpi_notsent_bytes`, HTTP'de MessagePack (6. deney), `run_matrix.sh`, grafikler.
 
+### 12. 5. deney: `hol` iş yükü ve LOWAT hatası (5 Ara)
+
+`abpbench`'e 5. deneyin iş yükü eklendi: `-workload hol`. Ayrıntılar: [../bench/README.md](../bench/README.md#the-hol-workload-experiment-5).
+
+- **Arka plan:** 2 işçi, öncelik 7'de art arda 1 MiB `blob` çeker (`-bulk-streams`, `-bulk-size`). Sonuçta `metrics.background` olarak ayrı raporlanır.
+- **Sonda:** öncelik 0'da 1 KB `echo`, yükten bağımsız olarak saniyede 50 kez bir zamanlayıcıyla gönderilir (açık döngü, `-probe-rate`). Ölçülen görevler sondalardır.
+- **Gecikme, sondanın gönderilmesi gereken andan itibaren sayılır.** Takılan bir sonda arkasındakileri gizleyemez ("coordinated omission" önlemi, plan §4.6).
+- ABP sunucusuna `-no-priority` ve `-lowat` seçenekleri; sonuç dosyasına `settings.server_priority` ve `settings.server_not_sent_lowat` olarak yazılıyor.
+
+**Bulunan hata (düzeltildi):** `TCP_NOTSENT_LOWAT` ölçüm aracında hiç uygulanmıyordu. Araç bayt saymak için TCP bağlantısını kendi sarmalayıcısına (`countconn`) sarıyor; ABP ise LOWAT'ı ayarlamak için altındaki TCP soketini arıyordu, sarmalayıcıyı görünce bulamayıp sessizce atlıyordu. Sunucunun çekirdeğinde 1,3 MB gönderilmemiş veri birikiyordu (`ss -tin` ile `notsent:1321686`); acil sondalar onun arkasında bekliyordu ve öncelik açık/kapalı fark etmiyordu. Artık `countconn` da TLS gibi `NetConn()` veriyor ve ABP sarmalayıcıların içine bakıyor (`abp/sockopt.go`, `TestTCPConnUnwraps`). Düzeltmeden sonra `notsent` 27–65 KB. Demo ajanları sarmalayıcı kullanmadığı için onlarda sorun yoktu.
+
+**Ölçüm (Docker, 50 ms RTT, 20 Mbit/s, kuyruk 167 paket; 2 × 1 MiB arka plan + saniyede 50 sonda; 20 s pencere, varyant başına tek koşu):**
+
+| Varyant | Sonda p50 | Sonda p99 | Arka plan | Sunucuda gönderilmemiş |
+|---|---|---|---|---|
+| Referans: yük yok | 52 ms | 53 ms | — | — |
+| ABP, öncelik açık, LOWAT açık | **208 ms** | **247 ms** | 2,31 MB/s | ~65 KB |
+| ABP, öncelik kapalı | 239 ms | 261 ms | 2,31 MB/s | ~28 KB |
+| ABP, LOWAT kapalı | 479 ms | 906 ms | 2,20 MB/s | ~426 KB |
+| h2c | 591 ms | 886 ms | 1,78 MB/s | ~191 KB |
+| h1 (6 bağlantı) | 549 ms | 933 ms | 1,57 MB/s | bağlantı başına 0,3–0,9 MB |
+
+Yorum:
+- **LOWAT en büyük etken:** kapalıyken p99 3,7 kat kötü. Çekirdeğe teslim edilmiş baytlar artık sıralanamıyor (plan §4.3'ün tam öngördüğü şey).
+- **Öncelik, adil paylaşıma göre ~30 ms kazandırıyor.** Fark küçük, çünkü yalnızca 2 arka plan akışı var: öncelik kapalıyken de DRR her turda sondaya sıra veriyor (en fazla 2 × 16 KiB ≈ 13 ms bekleme). Aynı seviyede daha çok büyük akış olunca fark büyümeli; matriste `-bulk-streams` artırılarak denenmeli.
+- **Kalan ~150 ms** ağdaki uçuştaki veri: TCP tıkanıklık penceresi ~290 paket (~420 KB), BDP + netem kuyruğu kadar büyüyor ve bu baytlar netem kuyruğunda FIFO bekliyor. Gönderen tarafın zamanlayıcısı bunları geçemez; raporda TCP sınırı olarak yazılmalı.
+- **ABP arka plan verimi de en yüksek** (2,31 MB/s ≈ 18,5 Mbit/s); h2c'nin JSON+base64 ve h1'in bağlantı paylaşımı daha az veri taşıyor.
+- **Not:** 11. adımdaki ilk `abpbench` ölçümleri de LOWAT olmadan yapılmıştı; o koşular sınırsız bağlantıda `unary` olduğu için etkisi küçük, ama raporlanacak sayılar yeniden ölçülmeli.
+
 ## Sırada
 
-1. `abpbench`'e 5. deney için sabit hızlı sonda ve arka plan yükü (`hol`), 7. deney için `push` iş yükü; ABP sunucusuna `-no-priority` ve `-lowat` seçenekleri.
-2. `bench/netem/run_matrix.sh`: deney matrisini `abpbench` ile gece boyu koşturacak betik; `analysis/plots.py`.
+1. `bench/netem/run_matrix.sh`: deney matrisini `abpbench` ile gece boyu koşturacak betik (5. deney 60 s, 5 tekrar, kayıp %0/1/5, `-bulk-streams` 2 ve 8); `analysis/plots.py`.
+2. 7. deney için `push` iş yükü (ABP push ↔ `GET /events`).
 3. HTTP tabanında codec ablasyonu uçları (6. deney); `abpbench -codec msgpack` HTTP için de açılacak.
-4. CI (GitHub Actions: vet, test -race, kısa fuzz).
-
+4. Yönetici uç noktasına `tcpi_notsent_bytes` örnekleri.
+5. CI (GitHub Actions: vet, test -race, kısa fuzz).
 
 ## Bu makinede bilinen sorunlar
 

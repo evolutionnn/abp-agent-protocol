@@ -43,7 +43,9 @@ docker compose -f bench/netem/docker-compose.yml exec client abpbench client -pr
 | Flag | Default | Meaning |
 |---|---|---|
 | `-proto` | `abp` | `abp`, `h1`, `h2` (always TLS) or `h2c` (never TLS) |
-| `-workload` | `unary` | `unary`: `echo` with `-payload` bytes each way. `bulk`: `blob` returns `-payload` bytes. `stream`: `generate` sends `-updates` tokens, the first at once, then one every `-token-delay`. |
+| `-workload` | `unary` | `unary`: `echo` with `-payload` bytes each way. `bulk`: `blob` returns `-payload` bytes. `stream`: `generate` sends `-updates` tokens, the first at once, then one every `-token-delay`. `hol`: experiment 5, see below. |
+| `-probe-rate`, `-bulk-streams`, `-bulk-size` | 50, 2, 1 MiB | Shape of the `hol` workload |
+| `-no-priority`, `-lowat` (server, and `local`) | off, 0 | ABP only: put every stream on one priority level; set `TCP_NOTSENT_LOWAT` in bytes (0 = default 32 KiB, -1 = off). Recorded in `settings.server_priority` and `settings.server_not_sent_lowat`. |
 | `-concurrency` | 10 | Closed-loop workers; each keeps one task outstanding |
 | `-payload`, `-payload-kind` | 1024, `text` | Payload size and kind (`text` or `binary`; binary is base64 in JSON) |
 | `-updates`, `-token-delay` | 50, 20ms | Shape of the stream workload |
@@ -66,6 +68,23 @@ docker compose -f bench/netem/docker-compose.yml exec client abpbench client -pr
 Wire bytes are counted from the end of the cold start until the drain finishes and divided by every task that finished in that span, not just the window. Counting only inside the window would mix in parts of the tasks in flight at its edges: with 1 MB tasks and a short window, that error was 5 %.
 
 On Windows, `time.Now` only advances every 0.5 ms, so the harness times tasks with `QueryPerformanceCounter` there; Linux uses Go's monotonic clock. The clock is recorded in `env.clock`.
+
+### The `hol` workload (experiment 5)
+
+Priority only matters while a queue exists (plan §4.7), so `hol` keeps one busy:
+
+- **Background:** `-bulk-streams` workers fetch `-bulk-size` binary blobs back to back at priority 7 for the whole run. They are reported as `metrics.background`, not as tasks.
+- **Probes:** a `-payload`-byte `echo` at priority 0, sent on a timer `-probe-rate` times per second whatever the load, each in its own goroutine (open loop). The probes are the measured tasks: `metrics.tasks` and `metrics.latency_us`.
+- **Latency counts from when a probe was due**, not from when it actually left, and a probe is measured if it was due inside the window. A stalled probe therefore cannot hide the ones behind it (no coordinated omission).
+- HTTP has no priority signal; the same workload measures h2's fair sharing and h1's pool.
+- Run it across a real bottleneck: `link.sh set 50 0 20` (20 Mbit/s, queue of about 2 × BDP). On an uncapped link the transfers finish too fast to build a queue.
+
+```sh
+abpbench server -proto abp -addr :9001 -admin :9101               # priority on, lowat 32 KiB
+abpbench server -proto abp -addr :9002 -admin :9102 -no-priority
+abpbench server -proto abp -addr :9003 -admin :9103 -lowat -1
+abpbench client -proto abp -addr server:9001 -admin server:9101 -workload hol -duration 60s -out exp5.jsonl -tag variant=prio-on
+```
 
 ### Checks
 
@@ -92,7 +111,8 @@ One JSON object per line. Times are in microseconds unless the name says otherwi
              "tls": false, "codec": "msgpack", "addr": "server:9000"},
   "tags": {"loss": "0", "rtt": "50"},
   "settings": {"proto": "abp", "max_frame_size": 16384, "stream_window": 1048576,
-               "conn_window": 3145728, "max_streams": 1024, "scheduler": "fifo", "...": "..."},
+               "conn_window": 3145728, "max_streams": 1024, "scheduler": "priority",
+               "flow_control": true, "server_priority": true, "server_not_sent_lowat": 32768, "...": "..."},
   "metrics": {
     "window_s": 10, "tasks": 1000, "errors": 0, "tasks_per_s": 100,
     "payload_bytes": 307000, "payload_mb_per_s": 0.0307,
@@ -118,7 +138,11 @@ One JSON object per line. Times are in microseconds unless the name says otherwi
 | `metrics.wire.bytes_per_task` | (bytes in + bytes out) / tasks, over the span described above |
 | `metrics.wire.overhead_ratio` | wire bytes / payload bytes; 1.0 means no overhead |
 | `metrics.server` | The change in the server's `GET /stats` between the window's start and end |
-| `settings` | Protocol settings in effect: windows, frame size, stream limit, h1 pool, TLS, codec |
+| `metrics.background` | `hol` only: the bulk load in the window (`tasks`, `errors`, `payload_bytes`, `payload_mb_per_s`) |
+| `params.probe_rate`, `bulk_streams`, `bulk_size` | `hol` only |
+| `settings` | Protocol settings in effect: windows, frame size, stream limit, h1 pool, TLS, codec; for ABP also `scheduler`, `flow_control`, and the server's `server_priority` and `server_not_sent_lowat` |
+
+The `hol` fields were added on 5 December without changing the meaning of any existing field, so the schema stays `abpbench/v1`. Results recorded before that date have `"scheduler": "fifo"`: they predate the M2 runtime.
 
 The histograms file has one line per run: `{"run_id", "unit": "us", "latency", "ttfb"}`, each histogram in HdrHistogram's V2 compressed encoding (base64). `harness.DecodeHist` reads them back, so repeats can be merged before computing percentiles.
 
@@ -126,8 +150,8 @@ The admin endpoint, `GET /stats` on `-admin`, returns the server's CPU time, byt
 
 ## Not yet
 
-- Fixed-rate probe and open-loop load (experiment 5) and priorities: they need the M2 scheduler.
-- Push delivery (experiment 7): needs ABP push streams (M2).
-- `tcpi_notsent_bytes` samples on the admin endpoint: they come with `TCP_NOTSENT_LOWAT` (M2).
+- Open-loop load for the other workloads (the plan's stretch "open loop at 50 % of max throughput"); only `hol`'s probes are open loop.
+- Push delivery (experiment 7): ABP push streams exist; the workload does not yet.
+- `tcpi_notsent_bytes` samples on the admin endpoint. Until then, check the server's backlog by hand: `ss -tin state established '( sport = :9001 )'` inside the server container shows `notsent`.
 - MessagePack over HTTP (experiment 6): needs the codec-ablation endpoints in `baseline/`.
 - `run_matrix.sh` and the plots.

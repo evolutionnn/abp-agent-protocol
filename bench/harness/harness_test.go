@@ -236,3 +236,39 @@ func TestMonoClock(t *testing.T) {
 		t.Errorf("clock step %v", y-x)
 	}
 }
+
+// TestHolWorkload checks experiment 5's workload: probes go out on a timer
+// whatever the load, the bulk streams keep running, and the ABP server's
+// scheduler settings are recorded.
+func TestHolWorkload(t *testing.T) {
+	for _, p := range []Proto{ProtoABP, ProtoH1, ProtoH2C} {
+		t.Run(string(p), func(t *testing.T) {
+			t.Parallel()
+			const rate, window = 100.0, 1500 * time.Millisecond
+			res := runLocal(t, ClientConfig{
+				Proto: p, Workload: Hol, Payload: 1024, ProbeRate: rate,
+				BulkStreams: 2, BulkSize: 256 << 10, Duration: window,
+			}, false)
+			m := res.Metrics
+			if !res.OK {
+				t.Fatalf("run failed: %v (errors %v)", res.Failures, m.ErrorSamples)
+			}
+			// Probes due inside the window: rate × window, give or take one.
+			want := rate * window.Seconds()
+			if got := float64(m.Tasks); got < want-2 || got > want+2 {
+				t.Errorf("%d probes measured, want about %.0f", m.Tasks, want)
+			}
+			if m.Background == nil || m.Background.Tasks == 0 || m.Background.PayloadMBPerS <= 0 {
+				t.Fatalf("background load: %+v", m.Background)
+			}
+			if res.Params.ProbeRate != rate || res.Params.BulkStreams != 2 || res.Params.BulkSize != 256<<10 {
+				t.Errorf("params: %+v", res.Params)
+			}
+			if p == ProtoABP {
+				if res.Settings["server_priority"] != true || res.Settings["server_not_sent_lowat"] == nil {
+					t.Errorf("server settings not recorded: %v", res.Settings)
+				}
+			}
+		})
+	}
+}

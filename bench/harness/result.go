@@ -66,6 +66,11 @@ type Params struct {
 	Codec        string  `json:"codec"`
 	H1Pool       int     `json:"h1_pool,omitempty"`
 	Addr         string  `json:"addr"`
+	// The hol workload (experiment 5): probes per second, background bulk
+	// streams and their transfer size.
+	ProbeRate   float64 `json:"probe_rate,omitempty"`
+	BulkStreams int     `json:"bulk_streams,omitempty"`
+	BulkSize    int     `json:"bulk_size,omitempty"`
 }
 
 // Metrics are the measurements of a run. Everything except ConnectUS and
@@ -108,6 +113,19 @@ type Metrics struct {
 	// Server is the server's side of the window, read from its admin
 	// endpoint. Nil when the run has no admin address.
 	Server *ServerWindow `json:"server,omitempty"`
+
+	// Background is the hol workload's bulk load in the window. The
+	// measured tasks (Tasks, LatencyUS) are then the probes.
+	Background *Background `json:"background,omitempty"`
+}
+
+// Background is load that is generated but not measured as tasks: the hol
+// workload's back-to-back bulk transfers.
+type Background struct {
+	Tasks         int64   `json:"tasks"`
+	Errors        int64   `json:"errors"`
+	PayloadBytes  int64   `json:"payload_bytes"`
+	PayloadMBPerS float64 `json:"payload_mb_per_s"`
 }
 
 // Summary describes a latency distribution in microseconds.

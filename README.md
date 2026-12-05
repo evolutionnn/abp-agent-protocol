@@ -4,7 +4,7 @@ A proposal for a multiplexed binary protocol over TCP, designed for agent-to-age
 
 > **Project:** CSE 476  
 > **Layer:** Application layer over TCP  
-> **Status:** Implementation in progress (milestones M1 and M2 done). See [Implementation status](#implementation-status).
+> **Status:** Implementation in progress (milestones M1 and M2 done; experiments next). See [Implementation status](#implementation-status).
 
 ## Motivation
 
@@ -50,7 +50,7 @@ The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATI
 | Server-initiated tasks, GOAWAY | `abp/` | Not implemented (stretch) |
 | Demo agents A and B (all four demo steps) | [`agents/cmd/`](agents/cmd/) | Done |
 | Network emulation: Docker image, compose file, `netem.sh`, `link.sh` | [`bench/netem/`](bench/netem/) | Done |
-| Benchmark harness `abpbench`: throughput, latency and TTFB percentiles, bytes per task, TCP connections, CPU, JSONL output | [`bench/`](bench/) | Done for unary, bulk and stream workloads on all protocols; the probe (`hol`) and `push` workloads for experiments 5 and 7 are still to add |
+| Benchmark harness `abpbench`: throughput, latency and TTFB percentiles, bytes per task, TCP connections, CPU, JSONL output | [`bench/`](bench/) | Done for the unary, bulk, stream and hol (experiment 5) workloads on all protocols; the push workload (experiment 7) is still to add |
 | Experiment matrix, plots | `bench/netem/`, `analysis/` | Planned |
 
 ## Repository layout
