@@ -125,6 +125,15 @@ def lines(ax, d: pd.DataFrame, x: str, value: str, series: str = "t.server", lab
                     markeredgewidth=1, **kw)
 
 
+def legend_right(ax):
+    """Legend outside the plot, to the right, so it never covers data."""
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0)
+
+
+def legend_below(ax, ncol: int = 3):
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=ncol, fontsize=8)
+
+
 def save(fig, out: Path, name: str, written: list[str]):
     fig.tight_layout()
     path = out / f"{name}.png"
@@ -151,7 +160,7 @@ def exp1(df, out, written, table):
         ("tasks_per_s", "tasks per second", "exp1_throughput_vs_concurrency", "Throughput vs concurrency (1 KB echo, no netem)"),
         ("latency_us.p99", "p99 latency (ms)", "exp1_p99_vs_concurrency", "p99 latency vs concurrency (1 KB echo, no netem)"),
     ]:
-        fig, ax = plt.subplots(figsize=(7, 4.2))
+        fig, ax = plt.subplots(figsize=(9, 4.2))
         a = agg(main, ["t.server", "t.c"], value)
         b = agg(sens, ["t.server", "t.c"], value) if not sens.empty else None
         scale = 1e-3 if value.startswith("latency") else 1
@@ -160,16 +169,20 @@ def exp1(df, out, written, table):
                 t[c] = t[c] * scale
         lines(ax, a, "t.c", value)
         if b is not None:
+            # Sensitivity runs: the h1 colour, told apart by line style and
+            # marker, not by colour.
+            looks = {"h1 pool 1": (":", "s"), "h1 pool unbounded": ("--", "D")}
             for s, part in b.groupby("t.server"):
                 part = part.sort_values("t.c")
+                ls, mk = looks.get(s, ("-.", "s"))
                 ax.errorbar(part["t.c"], part[value], yerr=errbars(part, value), color=style("h1")[1],
-                            linestyle="--", marker="s", alpha=0.6, label=s + " (sensitivity)", capsize=3)
+                            linestyle=ls, marker=mk, markerfacecolor="white", label=s + " (sensitivity)", capsize=3)
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlabel("concurrent tasks")
         ax.set_ylabel(ylabel)
         ax.set_title(title)
-        ax.legend()
+        legend_right(ax)
         save(fig, out, name, written)
         table.append(a.assign(experiment=1, metric=value))
 
@@ -180,19 +193,21 @@ def exp2(df, out, written, table):
         return
     a = agg(d, ["t.server", "t.payload", "t.kind"], "wire.bytes_per_task")
     r = agg(d, ["t.server", "t.payload", "t.kind"], "wire.overhead_ratio")
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
     for ax, kind in zip(axes, ["text", "binary"]):
         lines(ax, a[a["t.kind"] == kind], "t.payload", "wire.bytes_per_task")
         ax.plot([64, 1 << 20], [128, 2 << 20], color=NEUTRAL, linestyle=":", linewidth=1, label="payload only (2 × size)")
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlabel("payload (bytes, each direction)")
-        ax.set_title(f"Bytes on the wire per echo task, {kind} payload")
+        ax.set_title(f"Bytes on the wire per echo task, {kind}")
+    lo = a["wire.bytes_per_task_min"].min()
+    axes[0].set_ylim(bottom=min(lo, 128) * 0.6)
     axes[0].set_ylabel("bytes per task (both directions)")
-    axes[1].legend()
+    legend_right(axes[1])
     save(fig, out, "exp2_bytes_per_task_vs_payload", written)
 
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
     for ax, kind in zip(axes, ["text", "binary"]):
         lines(ax, r[r["t.kind"] == kind], "t.payload", "wire.overhead_ratio")
         ax.axhline(1, color=NEUTRAL, linewidth=1)
@@ -200,7 +215,7 @@ def exp2(df, out, written, table):
         ax.set_xlabel("payload (bytes, each direction)")
         ax.set_title(f"Overhead ratio (wire / payload), {kind}")
     axes[0].set_ylabel("wire bytes / payload bytes")
-    axes[1].legend()
+    legend_right(axes[1])
     save(fig, out, "exp2_overhead_ratio_vs_payload", written)
     table += [a.assign(experiment=2, metric="wire.bytes_per_task"), r.assign(experiment=2, metric="wire.overhead_ratio")]
 
@@ -213,7 +228,8 @@ def heatmap_ratio(ax, piv: pd.DataFrame, title: str):
     lo = np.nanmin(vals) if np.isfinite(vals).any() else 0.5
     hi = np.nanmax(vals) if np.isfinite(vals).any() else 2
     span = max(abs(math.log(max(lo, 1e-3))), abs(math.log(max(hi, 1e-3))), math.log(1.25))
-    im = ax.imshow(np.log(vals), cmap=cmap, norm=TwoSlopeNorm(0, -span, span), aspect="auto")
+    norm = TwoSlopeNorm(0, -span, span)
+    im = ax.imshow(np.log(vals), cmap=cmap, norm=norm, aspect="auto")
     ax.set_xticks(range(len(piv.columns)), [f"{c:g}%" for c in piv.columns])
     ax.set_yticks(range(len(piv.index)), [f"{int(i)} ms" for i in piv.index])
     ax.set_xlabel("loss per direction")
@@ -221,7 +237,10 @@ def heatmap_ratio(ax, piv: pd.DataFrame, title: str):
     ax.grid(False)
     for (i, j), v in np.ndenumerate(vals):
         if np.isfinite(v):
-            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=8, color=TEXT)
+            # White text on dark cells, dark text on light ones.
+            r, g, b, _ = cmap(norm(math.log(v)))
+            dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5
+            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=8, color="white" if dark else TEXT)
     ax.set_title(title)
     return im
 
@@ -254,7 +273,7 @@ def exp3(df, out, written, table):
     ax.set_xlabel("loss per direction (%)")
     ax.set_ylabel("p99 latency (ms)")
     ax.set_title(f"p99 latency vs loss at {mid:g} ms RTT (TCP head-of-line blocking)")
-    ax.legend()
+    legend_right(ax)
     save(fig, out, "exp3_p99_vs_loss", written)
 
 
@@ -278,7 +297,7 @@ def exp4(df, out, written, table):
             ax.set_xlabel("RTT (ms)")
             ax.set_title(f"TTFB {q} vs RTT, loss {loss:g}%")
         axes[0].set_ylabel(f"time to first token, {q} (ms)")
-        axes[-1].legend()
+        legend_right(axes[-1])
         save(fig, out, f"exp4_ttfb_{q}_vs_rtt", written)
 
 
@@ -299,7 +318,7 @@ def exp5(df, out, written, table):
             table.append(a.assign(experiment=5, metric=col, bulk=bulk))
             losses = sorted(a["t.loss"].unique())
             servers = [s for s in order if s in set(a["t.server"])]
-            fig, ax = plt.subplots(figsize=(9, 4.4))
+            fig, ax = plt.subplots(figsize=(9, 5))
             width = 0.8 / max(len(servers), 1)
             for i, s in enumerate(servers):
                 p = a[a["t.server"] == s].set_index("t.loss").reindex(losses)
@@ -315,7 +334,7 @@ def exp5(df, out, written, table):
             ax.set_ylabel(f"urgent probe latency, {q} (ms)")
             ax.set_title(f"Experiment 5: 1 KB urgent probes behind {int(bulk)} bulk streams (50 ms RTT, 20 Mbit/s)")
             ax.grid(axis="x", visible=False)
-            ax.legend(fontsize=8, ncol=2)
+            legend_below(ax, ncol=3)
             save(fig, out, f"exp5_probe_{q}_bulk{int(bulk)}", written)
         if "background.payload_mb_per_s" in part:
             a = agg(part, ["t.server", "t.loss"], "background.payload_mb_per_s")
@@ -327,8 +346,13 @@ def exp6(df, out, written, table):
     if d.empty:
         return
     d = d.copy()
-    for value, ylabel, name in [
-        ("wire.bytes_per_task", "bytes per task", "exp6_codec_bytes"),
+    # Overhead as a percentage of the payload, on a log axis: it runs from
+    # tens of percent at 64 B to a fraction of a percent at 256 KB, and both
+    # ends matter. (Bytes per task span four orders of magnitude and would
+    # hide the codec differences.)
+    d["overhead_pct"] = (d["wire.overhead_ratio"] - 1) * 100
+    for value, ylabel, fname in [
+        ("overhead_pct", "protocol overhead (% of payload)", "exp6_codec_overhead"),
         ("latency_us.p50", "p50 latency (µs)", "exp6_codec_latency"),
     ]:
         a = agg(d, ["t.server", "t.payload"], value)
@@ -349,9 +373,9 @@ def exp6(df, out, written, table):
         ax.set_ylabel(ylabel)
         ax.set_title("Experiment 6: codec ablation (text payload, echo, 10 concurrent)")
         ax.grid(axis="x", visible=False)
-        ax.legend()
+        legend_right(ax)
         note(ax, "Above 8 KiB ABP sends the payload as a raw DATA body, so its codec only touches the small head frame.")
-        save(fig, out, name, written)
+        save(fig, out, fname, written)
 
 
 def main():

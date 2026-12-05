@@ -86,7 +86,16 @@ start_ts=$(date +%s)
 start_servers() {
 	if [ "$DRY_RUN" = 1 ]; then return; fi
 	echo "== starting containers and servers"
-	compose up -d --build >/dev/null 2>&1 || { echo "docker compose up failed" >&2; exit 1; }
+	# Retry once: recreating containers right after a rebuild can fail
+	# transiently. Show Docker's output if it fails twice.
+	if ! compose up -d --build >/dev/null 2>&1; then
+		sleep 5
+		if ! up_log=$(compose up -d --build 2>&1); then
+			printf '%s\n' "$up_log" | tail -20 >&2
+			echo "docker compose up failed" >&2
+			exit 1
+		fi
+	fi
 	mkdir -p "$out_host"
 	compose exec -T server sh -c 'pkill -f "abpbench server" 2>/dev/null; true'
 	compose exec -d server abpbench server -proto abp -addr :9001 -admin :9101

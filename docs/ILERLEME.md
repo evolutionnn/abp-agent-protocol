@@ -249,7 +249,12 @@ Yorum:
 - **`analysis/plots.py`:** tekrarların ortancası ve min/max hata çubuklarıyla plan §4.9'daki grafikler: 1. deney verim ve p99 – eşzamanlılık; 2. deney görev başına bayt ve ek yük oranı – yük boyutu (metin/ikili); 3. deney ABP/h2c ve ABP/h1 p99 oranı ısı haritası ve p99 – kayıp; 4. deney TTFB – RTT; 5. deney sonda p50/p99 çubukları (varyant × kayıp, referans çizgisiyle); 6. deney codec karşılaştırması. Ayrıca `summary.csv` (grafiklerin arkasındaki tablo). Renkler renk körlüğü testinden geçirildi; her seri ayrıca kendi işaretini taşıyor.
 - **Eksik:** 6. deneyde HTTP üzerinden MessagePack (taban tarafındaki codec uçları); 7. deney.
 
-Durum: betik kuru çalıştırmada (`DRY_RUN=1`) doğrulandı; küçük bir gerçek deneme matrisi (1 tekrar, 2 s pencereler) çalışıyor, sonucu buraya eklenecek.
+**Deneme matrisi (5 Ara):** her ayardan 1 tekrar, 2 s pencere, `QUICK=1`; 1–6. deneylerin hepsi, 171 koşu, ~16 dakika. Betik ve grafikler uçtan uca çalıştı; 12 grafik ve `summary.csv` üretildi. Bulunan ve düzeltilenler:
+- `plots.py`: 6. deney grafiğinin dosya adı bir seri adıyla eziliyordu (`HTTP/2 cleartext.png`, çöküyordu). Lejantlar verinin üstüne biniyordu; h1 duyarlılık çizgileri ayırt edilemiyordu (artık çizgi stili ve işaretle); ısı haritasında koyu hücrelerdeki yazı okunmuyordu (artık beyaz). 6. deney ek yük yüzdesi olarak log ölçekte çiziliyor: oran 1,002 gibi değerler doğrusal eksende 1'in altında görünüyordu.
+- `run_matrix.sh`: imaj yeniden derlendikten hemen sonra `docker compose up` bir kez başarısız oldu ve betik çıktıyı gizlediği için sebebi görünmedi. Artık bir kez tekrar deniyor, yine olmazsa Docker'ın çıktısını gösteriyor.
+- 2 s'lik pencerede 4. deneyin 200 ms RTT ve %5 kayıplı hücrelerinde bazı koşular "pencerede biten görev yok" diye başarısız oldu: 50 token × 20 ms'lik bir akış o koşullarda 2 s'den uzun sürüyor. Gerçek 30 s'lik pencerede sorun değil; kısa pencereyle deneme yaparken bilinmeli.
+
+Bu sayılar rapora girmez (tek tekrar, 2 s). Asıl koşuda bakılacak iki işaret: 5. deneyde %1 ve %5 kayıpta h1'in sondaları ABP'den hızlıydı (planın öngördüğü TCP baş-tıkanması; h1 6 bağlantı kullanıyor); 1. deneyde ABP'nin verimi 1000 eşzamanlı görevde düştü (kısa pencerenin yan etkisi olabilir).
 
 ## Sırada
 
