@@ -10,6 +10,14 @@
 //  3. asks for a build; agent-b later pushes "artifact ready" on a stream
 //     agent-a never opened;
 //  4. starts a progress task and cancels it.
+//
+// With -llm, steps 2-4 give way to a conversation between two real language
+// models (Ollama): agent A's runs here, agent B's behind agent-b's chat skill
+// (agent-b -llm), and every reply of agent B streams over ABP. The blob runs
+// alongside agent B's first reply, and agent A interrupts the last one with
+// CANCEL.
+//
+//	agent-a -addr 127.0.0.1:7000 -llm llama3.2:1b
 package main
 
 import (
@@ -27,6 +35,8 @@ import (
 
 	"github.com/evolutionnn/abp-agent-protocol/abp"
 	"github.com/evolutionnn/abp-agent-protocol/agents/abpskills"
+	"github.com/evolutionnn/abp-agent-protocol/agents/demolog"
+	"github.com/evolutionnn/abp-agent-protocol/agents/llm"
 	"github.com/evolutionnn/abp-agent-protocol/agents/skills"
 	"github.com/evolutionnn/abp-agent-protocol/frame"
 )
@@ -38,21 +48,53 @@ func main() {
 		certFile  = flag.String("tls-cert", "", "connect over TLS, trusting this PEM certificate (from agent-b -cert-out)")
 		blobSize  = flag.Int("blob", 1<<20, "size of the low-priority blob in bytes")
 		tokens    = flag.Int("tokens", 10, "tokens for the high-priority generate")
+		chat      chatOpts
 	)
+	flag.StringVar(&chat.model, "llm", "", "talk with agent-b's language model through this Ollama model, e.g. llama3.2:1b")
+	flag.StringVar(&chat.ollama, "ollama", llm.URLFromEnv(), "with -llm: Ollama base URL")
+	flag.StringVar(&chat.topic, "topic", llm.DefaultTopic, "with -llm: what the agents talk about")
+	flag.StringVar(&chat.lang, "lang", "en", "with -llm: language of agent A, en or tr (start agent-b with the same -lang)")
+	flag.IntVar(&chat.turns, "turns", 3, "with -llm: rounds of conversation")
+	flag.IntVar(&chat.interrupt, "interrupt", 12, "with -llm: cancel agent B's last reply after this many chunks; 0 = never")
+	flag.IntVar(&chat.maxTokens, "llm-max-tokens", 80, "with -llm: longest reply of agent A in tokens")
+	flag.BoolVar(&chat.color, "color", true, "with -llm: colour the two agents")
+	flag.StringVar(&chat.logDir, "log-dir", "logs", "append every ABP frame and event to <dir>/"+demolog.TraceFile+
+		" and, with -llm, the conversation to <dir>/"+demolog.ConversationFile+"; empty = off")
 	flag.Parse()
-	if err := run(*addr, *codecName, *certFile, *blobSize, *tokens); err != nil {
+	chat.blob = *blobSize
+	var err error
+	if trace, err = demolog.Open(chat.logDir, demolog.TraceFile, "agent-a"); err != nil {
 		log.Fatal(err)
+	}
+	defer trace.Close()
+	if err := run(*addr, *codecName, *certFile, *blobSize, *tokens, chat); err != nil {
+		trace.Event("error: %v", err)
+		trace.Close()
+		log.Fatal(err)
+	}
+	if trace != nil {
+		fmt.Printf("\nABP frames logged to %s\n", trace.Path())
 	}
 }
 
-var start = time.Now()
+var (
+	start = time.Now()
+	// trace is the ABP log (-log-dir); nil when off.
+	trace *demolog.Log
+)
 
+// say prints a demo line and appends it to the ABP log.
 func say(format string, args ...any) {
 	fmt.Printf("[%7.1f ms] %s\n", float64(time.Since(start).Microseconds())/1000, fmt.Sprintf(format, args...))
+	trace.Event(format, args...)
 }
 
-func run(addr, codecName, certFile string, blobSize, tokens int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+func run(addr, codecName, certFile string, blobSize, tokens int, chat chatOpts) error {
+	limit := 60 * time.Second
+	if chat.model != "" {
+		limit = 10 * time.Minute // models are slow to load the first time
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	cd := frame.CodecMsgPack
@@ -64,6 +106,14 @@ func run(addr, codecName, certFile string, blobSize, tokens int) error {
 	// agent-b: with the 64 KiB defaults a 50 ms RTT would cap one stream at
 	// about 1.3 MB/s (§2.5).
 	cfg := abp.BenchConfig("agent-a", cd)
+	if trace != nil {
+		mode := "mock demo"
+		if chat.model != "" {
+			mode = "language-model demo with " + chat.model
+		}
+		trace.Start(mode + ", connecting to " + addr)
+		cfg.Trace = trace.Trace
+	}
 	cfg.OnPush = func(ctx context.Context, p *abp.PushStream) {
 		for {
 			u, err := p.Recv(ctx)
@@ -110,6 +160,9 @@ func run(addr, codecName, certFile string, blobSize, tokens int) error {
 	}
 	if rtt, err := c.Ping(ctx); err == nil {
 		say("PING round trip %v", rtt)
+	}
+	if chat.model != "" {
+		return chatDemo(ctx, c, chat)
 	}
 
 	// 2. A bulk transfer and a stream of tokens at the same time.

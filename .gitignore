@@ -7,6 +7,9 @@
 # Benchmark output (raw results are large; publish them as release assets)
 bench/results/
 
+# Demo logs (agent-a / agent-b -log-dir)
+logs/
+
 # Python (analysis/)
 __pycache__/
 .venv/

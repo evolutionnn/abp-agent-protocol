@@ -490,6 +490,10 @@ func (c *Conn) writeLoop() {
 		if err == nil {
 			_, err = bw.Write(f.payload)
 		}
+		// Trace before done: the sender may reuse the payload once told.
+		if err == nil && c.cfg.Trace != nil {
+			c.trace(true, h, f.payload, c.send)
+		}
 		if f.done != nil {
 			f.done <- err
 		}

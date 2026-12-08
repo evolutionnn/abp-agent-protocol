@@ -244,6 +244,9 @@ func (c *Conn) readLoop() {
 	br := bufio.NewReaderSize(c.nc, 32<<10)
 	for {
 		h, p, err := frame.ReadFrame(br, c.cfg.MaxFrameSize)
+		if err == nil && c.cfg.Trace != nil {
+			c.trace(false, h, p, c.recvCodec())
+		}
 		if err == nil {
 			err = c.handle(h, p)
 		}

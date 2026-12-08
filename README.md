@@ -62,6 +62,7 @@ codec/                  MessagePack and JSON payload encoding
 abp/                    connection runtime: Dial, Server, Call, handlers
 agents/skills/          protocol-agnostic skills shared by ABP and HTTP
 agents/abpskills/       serves and calls those skills over ABP
+agents/llm/             the chat skill: a real language model via Ollama (demo only)
 agents/cmd/agent-a/     ABP client agent: the live demo
 agents/cmd/agent-b/     ABP server agent
 baseline/               HTTP baseline: httpconf, jsonrpc, httpserver, httpclient
@@ -93,6 +94,45 @@ go run ./agents/cmd/agent-a -addr 127.0.0.1:7000     # in a second terminal
 ```
 
 `agent-b -tls -cert-out cert.pem` serves over TLS; `agent-a -tls-cert cert.pem` connects to it. `-codec json` switches either side to JSON. For experiment 5, `agent-b -no-priority` puts every stream on one level and `agent-b -lowat -1` turns `TCP_NOTSENT_LOWAT` off.
+
+### Demo with two real language models
+
+With `-llm`, two small language models talk to each other. Agent A's model runs next to agent A; agent B's model sits behind agent B's `chat` skill, so every reply of agent B streams over ABP, one `TASK_UPDATE` per chunk the model generates. A 1 MiB low-priority blob runs on the same connection during agent B's first reply, and agent A interrupts agent B's last reply with `CANCEL`, which stops agent B's model. The models run in [Ollama](https://ollama.com); model output changes from run to run, so `chat` is never benchmarked.
+
+```sh
+brew install ollama && ollama serve          # or the installer from ollama.com
+ollama pull llama3.2:1b && ollama pull qwen2.5:1.5b
+go run ./agents/cmd/agent-b -addr 127.0.0.1:7000 -llm qwen2.5:1.5b
+go run ./agents/cmd/agent-a -addr 127.0.0.1:7000 -llm llama3.2:1b   # in a second terminal
+```
+
+`agent-a` takes `-topic`, `-turns` (default 3), `-interrupt` (chunks before the `CANCEL`, 0 = never) and `-blob` (0 = no background transfer). `-lang tr` on both sides asks for Turkish; models of this size write poor Turkish, so use a larger one such as `qwen2.5:3b` for that. Both agents load their model before they start, so the first reply does not wait several seconds for it.
+
+On localhost the blob finishes in milliseconds, so priority is invisible. To show it, run the agents in the netem containers (bench/netem) with a 20 Mbit/s bottleneck; Ollama stays on the host, where it can use the GPU, and the containers reach it at `host.docker.internal`:
+
+```sh
+sh bench/netem/link.sh set 50 0 20
+docker compose -f bench/netem/docker-compose.yml exec -d server agent-b -addr :7000 -llm qwen2.5:1.5b -ollama http://host.docker.internal:11434
+docker compose -f bench/netem/docker-compose.yml exec client agent-a -addr server:7000 -llm llama3.2:1b -ollama http://host.docker.internal:11434
+```
+
+Ollama listens only on 127.0.0.1 by default; if the containers cannot reach it, start it with `OLLAMA_HOST=0.0.0.0 ollama serve`.
+
+### Demo logs
+
+Both agents append to two files in `logs/` (git-ignored; `-log-dir` changes the directory, `-log-dir ""` turns logging off):
+
+| File | Written by | Holds |
+|---|---|---|
+| `logs/abp-trace.log` | agent-a and agent-b | What ABP did: one line per frame each side sent (`->`) or received (`<-`), with its type, stream, length and decoded payload (skill and priority of a `TASK_REQUEST`, the token in a `TASK_UPDATE`, the reason of a `CANCEL`), plus each agent's own events. Lines are tagged with the agent, so both sides of the connection read as one timeline. |
+| `logs/conversation.md` | agent-a, with `-llm` | What the two models said, turn by turn, each reply of agent B with its ABP stream, frame count and time to first token. |
+
+```sh
+grep -v ' DATA \| WINDOW_UPDATE ' logs/abp-trace.log   # the trace without the blob's body frames
+grep 'stream=7 ' logs/abp-trace.log                     # one task from request to CANCEL
+```
+
+In Docker, point both agents at the shared mount, e.g. `-log-dir /results/demo`, so they write to `bench/results/demo` on the host. The trace hook (`abp.Config.Trace`) decodes every frame; the benchmarks leave it off.
 
 Run the HTTP baseline server and call it:
 

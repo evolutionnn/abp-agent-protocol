@@ -54,6 +54,12 @@ type Config struct {
 	// own goroutine; ctx ends with the connection. If nil, pushes are
 	// refused with RST_STREAM(REFUSED_STREAM).
 	OnPush func(ctx context.Context, p *PushStream)
+
+	// Trace, if set, is called for every frame the connection sends or
+	// receives, from the connection's reader and writer goroutines, so it
+	// must be safe for concurrent use and quick. For demos and debugging:
+	// it decodes every payload, so leave it nil in benchmarks.
+	Trace func(TraceEvent)
 }
 
 // DefaultNotSentLowat is the TCP_NOTSENT_LOWAT used when Config leaves it 0.
