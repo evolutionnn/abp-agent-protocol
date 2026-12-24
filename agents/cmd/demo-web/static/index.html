@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABP Live — two models, one protocol</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="brand">
+  <div class="logo">ABP</div>
+  <div>
+    <h1>Agent Binary Protocol · Live demo</h1>
+    <div class="sub">Two language models, two processes, one ABP connection</div>
+  </div>
+  <div class="spacer"></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-view="setup" aria-selected="true">Setup</button>
+    <button role="tab" data-view="live" aria-selected="false" disabled>Conversation</button>
+    <button role="tab" data-view="report" aria-selected="false" disabled>Report</button>
+  </nav>
+</header>
+
+<!-- ============================================================ setup -->
+<main id="setup" class="setup">
+  <section class="hero">
+    <h2>Watch two AI agents talk over ABP</h2>
+    <p>Agent A runs in this server, agent B in a process of its own. Every word agent B says travels to agent A as an ABP frame, and you see each frame on the wire as it happens.</p>
+  </section>
+
+  <div id="setup-error" class="banner error" hidden></div>
+
+  <section class="agents">
+    <div class="card agent-card a">
+      <div class="agent-head">
+        <div class="avatar">A</div>
+        <div><div class="name">Agent A</div><div class="role">ABP client · works on a task · runs here</div></div>
+      </div>
+      <label class="field"><span>Language model</span><select id="model-a"></select></label>
+      <div class="hint">Talks and makes agent A's decisions: whether to ask for the log, and when the task is done. qwen2.5:1.5b decides reliably; llama3.2:1b does not.</div>
+    </div>
+    <div class="link-viz"><div class="wire"></div><div class="tag">ABP · TCP</div></div>
+    <div class="card agent-card b">
+      <div class="agent-head">
+        <div class="avatar photo-b" role="img" aria-label="Agent B"></div>
+        <div><div class="name">Agent B</div><div class="role">ABP server · answers · has the log · separate process</div></div>
+      </div>
+      <label class="field"><span>Language model</span><select id="model-b"></select></label>
+      <details>
+        <summary>System prompt</summary>
+        <textarea id="persona-b"></textarea>
+      </details>
+    </div>
+  </section>
+
+  <div class="section-title">Agent A's task</div>
+  <div class="grid-2">
+    <div class="card">
+      <label class="field"><span>Task</span><input id="task" type="text"></label>
+      <div class="chips" id="task-chips"></div>
+    </div>
+    <div class="card">
+      <div class="field-label">Safety limit</div>
+      <div style="display:flex; align-items:center; gap:12px">
+        <div class="stepper">
+          <button type="button" id="rounds-dec" aria-label="Fewer rounds">−</button>
+          <output id="rounds">6</output>
+          <button type="button" id="rounds-inc" aria-label="More rounds">+</button>
+        </div>
+        <span class="muted" style="font-size:13px">rounds at most</span>
+      </div>
+      <div class="hint">Agent A decides when its task is done. If it has not by then, the session stops after these rounds or <span id="max-time">3 minutes</span>.</div>
+    </div>
+  </div>
+
+  <div class="section-title">Protocol features to show</div>
+  <div class="grid-2 even">
+    <div class="card feature">
+      <div class="top"><div class="icon">✂</div><h4 style="flex:1">Interrupt with CANCEL</h4>
+        <label class="switch"><input type="checkbox" id="cancel-on" checked><span></span></label></div>
+      <p>Agent A cuts off the first reply of agent B that runs too long; agent B's model stops generating.</p>
+      <div class="row">replies longer than <input type="number" id="cancel-after" value="40" min="1" max="200"> tokens</div>
+    </div>
+    <div class="card feature">
+      <div class="top"><div class="icon">⇅</div><h4 style="flex:1">A file agent A can ask for</h4></div>
+      <p>Agent B has <span class="mono">client-network.log</span>. Agent A decides whether and when to ask for it; it comes on a low-priority stream (7) while the chat (0) goes on.</p>
+      <div class="seg" id="file">
+        <button type="button" data-v="0" aria-pressed="false">Off</button>
+        <button type="button" data-v="1048576" aria-pressed="true">1 MiB</button>
+        <button type="button" data-v="4194304" aria-pressed="false">4 MiB</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card launch">
+    <div class="status"><span class="dot" id="ollama-dot"></span><span id="ollama-status">Checking Ollama…</span></div>
+    <button class="btn" id="start" disabled>Start session</button>
+  </div>
+</main>
+
+<!-- ============================================================= live -->
+<main id="live" class="live" hidden>
+  <div class="linkbar">
+    <div class="peer a">
+      <div class="avatar" style="--c:var(--a); background:var(--a)">A</div>
+      <div style="min-width:0"><div class="who">Agent A <span class="dim" style="font-weight:500">· client</span></div><div class="meta" id="peer-a">—</div></div>
+    </div>
+    <div class="pipe" id="pipe">
+      <div class="line"></div>
+      <div class="label" id="pipe-label">starting…</div>
+    </div>
+    <div class="peer b">
+      <div style="min-width:0"><div class="who"><span class="dim" style="font-weight:500">server ·</span> Agent B</div><div class="meta" id="peer-b">—</div></div>
+      <div class="avatar photo-b" style="--c:var(--b)" role="img" aria-label="Agent B"></div>
+    </div>
+    <div class="clock">
+      <span class="state-pill" id="state">starting</span>
+      <span class="time" id="clock">0.0 s</span>
+      <button class="btn danger" id="stop">Stop</button>
+    </div>
+  </div>
+  <div class="live-body">
+    <section class="chat" id="chat"><div class="chat-inner" id="chat-inner"></div></section>
+    <aside class="wire-panel">
+      <div class="wp-head"><h3>On the wire</h3><span class="dim mono" style="font-size:11.5px">frames as sent</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="v" id="t-frames">0</div><div class="l">frames</div></div>
+        <div class="tile"><div class="v" id="t-ab">0</div><div class="l">A → B</div></div>
+        <div class="tile"><div class="v" id="t-ba">0</div><div class="l">B → A</div></div>
+        <div class="tile"><div class="v" id="t-streams">0</div><div class="l">streams</div></div>
+      </div>
+      <div class="mix" id="mix"></div>
+      <div class="feed-head">
+        <div class="seg" id="feed-tab">
+          <button type="button" data-v="frames" aria-pressed="true">Frames</button>
+          <button type="button" data-v="logs" aria-pressed="false">Process logs</button>
+        </div>
+        <label class="check"><input type="checkbox" id="hide-bulk"> hide DATA &amp; WINDOW_UPDATE</label>
+      </div>
+      <div class="feed" id="feed"></div>
+      <div class="feed" id="logs" hidden></div>
+    </aside>
+  </div>
+</main>
+
+<!-- =========================================================== report -->
+<main id="report" class="report" hidden>
+  <div class="report-inner">
+    <div class="report-hero">
+      <div>
+        <h2 id="r-title">Session report</h2>
+        <div class="muted" id="r-sub"></div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost" id="dl-md">Download transcript</button>
+        <button class="btn ghost" id="dl-trace">Download frame log</button>
+        <button class="btn ghost" id="again">New session</button>
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="moments" id="moments"></div>
+    <div class="card">
+      <div class="panel-title">
+        <h3>Streams on one connection</h3>
+        <div class="legend">
+          <span><i style="background:var(--a)"></i>sent by agent A</span>
+          <span><i style="background:var(--b)"></i>sent by agent B</span>
+          <span><i style="background:var(--critical)"></i>CANCEL</span>
+        </div>
+      </div>
+      <div class="panel-sub">Every frame on the wire, one row per ABP stream, over the session's time. Gaps on the chat rows are agent A's model thinking locally. Hover a frame for details.</div>
+      <div class="timeline-wrap" id="timeline"></div>
+    </div>
+    <div class="two-col">
+      <div class="card">
+        <div class="panel-title"><h3>Turns</h3></div>
+        <div class="panel-sub">Time to first token and the longest pause between tokens, per turn.</div>
+        <table class="t" id="turns-table"></table>
+      </div>
+      <div class="card">
+        <div class="panel-title"><h3>Frames by type</h3></div>
+        <div class="panel-sub">Count and bytes on the wire (11-byte header + payload), both directions.</div>
+        <table class="t" id="types-table"></table>
+      </div>
+    </div>
+    <div class="files" id="files"></div>
+  </div>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

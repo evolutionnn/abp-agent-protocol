@@ -11,13 +11,14 @@
 //     agent-a never opened;
 //  4. starts a progress task and cancels it.
 //
-// With -llm, steps 2-4 give way to a conversation between two real language
-// models (Ollama): agent A's runs here, agent B's behind agent-b's chat skill
-// (agent-b -llm), and every reply of agent B streams over ABP. The blob runs
-// alongside agent B's first reply, and agent A interrupts the last one with
-// CANCEL.
+// With -llm, steps 2-4 give way to agent A working on a task with a real
+// language model (Ollama) by talking with agent B's model (agent-b -llm);
+// every reply of agent B streams over ABP. Agent A decides itself when to ask
+// agent B for its connection log (sent on a low-priority stream while the
+// talk goes on) and when its task is done; -max-rounds is the safety limit.
+// It cancels the first reply of agent B that runs too long (-interrupt).
 //
-//	agent-a -addr 127.0.0.1:7000 -llm llama3.2:1b
+//	agent-a -addr 127.0.0.1:7000 -llm qwen2.5:1.5b
 package main
 
 import (
@@ -35,6 +36,7 @@ import (
 
 	"github.com/evolutionnn/abp-agent-protocol/abp"
 	"github.com/evolutionnn/abp-agent-protocol/agents/abpskills"
+	"github.com/evolutionnn/abp-agent-protocol/agents/chatdemo"
 	"github.com/evolutionnn/abp-agent-protocol/agents/demolog"
 	"github.com/evolutionnn/abp-agent-protocol/agents/llm"
 	"github.com/evolutionnn/abp-agent-protocol/agents/skills"
@@ -52,16 +54,16 @@ func main() {
 	)
 	flag.StringVar(&chat.model, "llm", "", "talk with agent-b's language model through this Ollama model, e.g. llama3.2:1b")
 	flag.StringVar(&chat.ollama, "ollama", llm.URLFromEnv(), "with -llm: Ollama base URL")
-	flag.StringVar(&chat.topic, "topic", llm.DefaultTopic, "with -llm: what the agents talk about")
+	flag.StringVar(&chat.task, "task", llm.DefaultTask, "with -llm: agent A's task")
 	flag.StringVar(&chat.lang, "lang", "en", "with -llm: language of agent A, en or tr (start agent-b with the same -lang)")
-	flag.IntVar(&chat.turns, "turns", 3, "with -llm: rounds of conversation")
-	flag.IntVar(&chat.interrupt, "interrupt", 12, "with -llm: cancel agent B's last reply after this many chunks; 0 = never")
+	flag.IntVar(&chat.maxRounds, "max-rounds", chatdemo.DefaultMaxRounds, "with -llm: safety limit on rounds, if agent A does not end the conversation itself")
+	flag.IntVar(&chat.interrupt, "interrupt", 40, "with -llm: cancel the first reply of agent B that runs past this many chunks; 0 = never")
+	flag.IntVar(&chat.file, "file", 1<<20, "with -llm: size of the log agent A may ask agent B for; 0 = none")
 	flag.IntVar(&chat.maxTokens, "llm-max-tokens", 80, "with -llm: longest reply of agent A in tokens")
 	flag.BoolVar(&chat.color, "color", true, "with -llm: colour the two agents")
 	flag.StringVar(&chat.logDir, "log-dir", "logs", "append every ABP frame and event to <dir>/"+demolog.TraceFile+
 		" and, with -llm, the conversation to <dir>/"+demolog.ConversationFile+"; empty = off")
 	flag.Parse()
-	chat.blob = *blobSize
 	var err error
 	if trace, err = demolog.Open(chat.logDir, demolog.TraceFile, "agent-a"); err != nil {
 		log.Fatal(err)

@@ -155,3 +155,46 @@ func (c *Client) Warm(ctx context.Context) error {
 	}
 	return nil
 }
+
+// JSON asks the model for an answer that matches schema (Ollama's
+// structured outputs: the reply is constrained to the schema) and decodes it
+// into out. It runs at temperature 0, so the same prompt gives the same
+// answer, and is meant for short decisions, not conversation.
+func (c *Client) JSON(ctx context.Context, prompt string, schema, out any, maxTokens int) error {
+	req, err := json.Marshal(map[string]any{
+		"model": c.Model, "stream": false, "format": schema,
+		"messages": []Message{{Role: "user", Content: prompt}},
+		"options":  map[string]any{"temperature": 0, "num_predict": maxTokens},
+	})
+	if err != nil {
+		return err
+	}
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/api/chat", bytes.NewReader(req))
+	if err != nil {
+		return err
+	}
+	hreq.Header.Set("Content-Type", "application/json")
+	hc := c.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(hreq)
+	if err != nil {
+		return fmt.Errorf("ollama at %s: %w", c.URL, err)
+	}
+	defer resp.Body.Close()
+	var r struct {
+		Message Message `json:"message"`
+		Error   string  `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return err
+	}
+	if r.Error != "" {
+		return errors.New("ollama: " + r.Error)
+	}
+	if err := json.Unmarshal([]byte(r.Message.Content), out); err != nil {
+		return fmt.Errorf("ollama %s: answer does not match the schema (%w): %q", c.Model, err, r.Message.Content)
+	}
+	return nil
+}
