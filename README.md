@@ -4,7 +4,7 @@ A proposal for a multiplexed binary protocol over TCP, designed for agent-to-age
 
 > **Project:** CSE 476  
 > **Layer:** Application layer over TCP  
-> **Status:** Implementation in progress (milestones M1 and M2 done; experiments next). See [Implementation status](#implementation-status).
+> **Status:** Implementation complete for v1; experiments 1–5 done. See [Implementation status](#implementation-status) and [Results](#results).
 
 ## Motivation
 
@@ -32,7 +32,7 @@ Task payloads are encoded with MessagePack (as arrays, so field names never go o
 
 Frame types: `HELLO`, `CAPABILITIES`, `TASK_REQUEST`, `TASK_UPDATE`, `DATA`, `CANCEL`, `RST_STREAM`, `PING`, `WINDOW_UPDATE`, `ERROR`, and optionally `GOAWAY`.
 
-> Multiplexing over one TCP connection does **not** eliminate TCP-level head-of-line blocking under packet loss. This limitation will be measured and discussed in the evaluation.
+> Multiplexing over one TCP connection does **not** eliminate TCP-level head-of-line blocking under packet loss. This limitation is measured in experiments 3–5; see [Results](#results).
 
 ## Implementation status
 
@@ -44,14 +44,14 @@ The reference implementation is in Go (1.24 or newer). The plan is [IMPLEMENTATI
 | Frame codec: header, HELLO, control frames | [`frame/`](frame/) | Done, with golden-vector and fuzz tests |
 | Payload codecs: MessagePack and JSON | [`codec/`](codec/) | Done |
 | Shared skills: `echo`, `blob`, `generate`, `progress` | [`agents/skills/`](agents/skills/) | Done |
-| HTTP/1.1, HTTP/2 and h2c baseline (JSON-RPC 2.0 + SSE) | [`baseline/`](baseline/) | Done; codec-ablation endpoints pending |
+| HTTP/1.1, HTTP/2 and h2c baseline (JSON-RPC 2.0 + SSE) | [`baseline/`](baseline/) | Done; codec-ablation endpoints (experiment 6) not implemented |
 | Connection runtime: handshake with pipelining, task streams, head + body, CANCEL/RST_STREAM, PING, TLS | [`abp/`](abp/) | Done (M1) |
 | Flow control, priority scheduler, `TCP_NOTSENT_LOWAT`, push streams | [`abp/`](abp/) | Done (M2) |
 | Server-initiated tasks, GOAWAY | `abp/` | Not implemented (stretch) |
 | Demo agents A and B (all four demo steps) | [`agents/cmd/`](agents/cmd/) | Done |
 | Network emulation: Docker image, compose file, `netem.sh`, `link.sh` | [`bench/netem/`](bench/netem/) | Done |
-| Benchmark harness `abpbench`: throughput, latency and TTFB percentiles, bytes per task, TCP connections, CPU, JSONL output | [`bench/`](bench/) | Done for the unary, bulk, stream and hol (experiment 5) workloads on all protocols; the push workload (experiment 7) is still to add |
-| Experiment matrix (`run_matrix.sh`) and plots (`analysis/plots.py`) | [`bench/netem/`](bench/netem/), [`analysis/`](analysis/) | Done; the full runs are next |
+| Benchmark harness `abpbench`: throughput, latency and TTFB percentiles, bytes per task, TCP connections, CPU, JSONL output | [`bench/`](bench/) | Done for the unary, bulk, stream and hol (experiment 5) workloads on all protocols; the push workload (experiment 7) is not implemented |
+| Experiment matrix (`run_matrix.sh`) and plots (`analysis/plots.py`) | [`bench/netem/`](bench/netem/), [`analysis/`](analysis/) | Done; experiments 1–5 run in full (633 runs, 0 failed) |
 
 ## Repository layout
 
@@ -63,12 +63,8 @@ abp/                    connection runtime: Dial, Server, Call, handlers
 agents/skills/          protocol-agnostic skills shared by ABP and HTTP
 agents/abpskills/       serves and calls those skills over ABP
 agents/llm/             the chat skill: a real language model via Ollama (demo only)
-agents/agentb/          agent B's server, shared by agent-b and demo-web
-agents/chatdemo/        the two-model conversation, reported as events
-agents/demolog/         the demo's log files
 agents/cmd/agent-a/     ABP client agent: the live demo
 agents/cmd/agent-b/     ABP server agent
-agents/cmd/demo-web/    web UI for the live demo (starts agent B itself)
 baseline/               HTTP baseline: httpconf, jsonrpc, httpserver, httpclient
 baseline/cmd/http-agent-b/   runnable HTTP baseline server
 internal/tlsutil/       the self-signed certificate shared by all protocols
@@ -101,50 +97,26 @@ go run ./agents/cmd/agent-a -addr 127.0.0.1:7000     # in a second terminal
 
 ### Demo with two real language models
 
-With `-llm`, agent A works on a task (default: find out why an app is slow on mobile data) by talking with agent B, each with a small language model. Agent A's model runs next to agent A; agent B's model sits behind agent B's `chat` skill, so every reply of agent B streams over ABP, one `TASK_UPDATE` per chunk the model generates. The models run in [Ollama](https://ollama.com); model output changes from run to run, so `chat` is never benchmarked.
-
-Agent A decides two things itself, with its own model:
-
-- **Whether and when to ask for agent B's connection log** (`client-network.log`, agent B's `file` skill). The log comes on its own stream at priority 7 while the chat goes on at priority 0; once it has arrived, agent A reads its last lines and talks about them.
-- **When its task is done:** after agent A has read the log and agent B has answered about it, agent A judges each of agent B's replies; when one gives a concrete fix, agent A writes a closing note and ends the conversation.
-
-A safety limit, 6 rounds or 3 minutes, ends the conversation if agent A does not. Agent A also cancels the first reply of agent B that runs past 40 chunks, which stops agent B's model (`CANCEL`).
-
-Models this small cannot use native tool calling: they print the tool's schema or never call it. So each decision is one narrow question, with only the actions that make sense at that point, and Ollama constrains the answer to a JSON schema. `qwen2.5:1.5b` makes these decisions well; `llama3.2:1b` does not (it judges every reply to be a fix), so agent A should run `qwen2.5:1.5b`.
+With `-llm`, two small language models talk to each other. Agent A's model runs next to agent A; agent B's model sits behind agent B's `chat` skill, so every reply of agent B streams over ABP, one `TASK_UPDATE` per chunk the model generates. A 1 MiB low-priority blob runs on the same connection during agent B's first reply, and agent A interrupts agent B's last reply with `CANCEL`, which stops agent B's model. The models run in [Ollama](https://ollama.com); model output changes from run to run, so `chat` is never benchmarked.
 
 ```sh
 brew install ollama && ollama serve          # or the installer from ollama.com
 ollama pull llama3.2:1b && ollama pull qwen2.5:1.5b
-go run ./agents/cmd/agent-b -addr 127.0.0.1:7000 -llm llama3.2:1b
-go run ./agents/cmd/agent-a -addr 127.0.0.1:7000 -llm qwen2.5:1.5b   # in a second terminal
+go run ./agents/cmd/agent-b -addr 127.0.0.1:7000 -llm qwen2.5:1.5b
+go run ./agents/cmd/agent-a -addr 127.0.0.1:7000 -llm llama3.2:1b   # in a second terminal
 ```
 
-`agent-a` takes `-task`, `-max-rounds` (the safety limit, default 6), `-interrupt` (chunks before the `CANCEL`, 0 = never) and `-file` (the log's size, 0 = no file to ask for). Both agents load their model before they start, so the first reply does not wait several seconds for it. On macOS, port 7000 is also AirPlay's: start agent B first, or use another port.
+`agent-a` takes `-topic`, `-turns` (default 3), `-interrupt` (chunks before the `CANCEL`, 0 = never) and `-blob` (0 = no background transfer). `-lang tr` on both sides asks for Turkish; models of this size write poor Turkish, so use a larger one such as `qwen2.5:3b` for that. Both agents load their model before they start, so the first reply does not wait several seconds for it.
 
-On localhost the log arrives in milliseconds, so priority is invisible. To show it, run the agents in the netem containers (bench/netem) with a 20 Mbit/s bottleneck; Ollama stays on the host, where it can use the GPU, and the containers reach it at `host.docker.internal`:
+On localhost the blob finishes in milliseconds, so priority is invisible. To show it, run the agents in the netem containers (bench/netem) with a 20 Mbit/s bottleneck; Ollama stays on the host, where it can use the GPU, and the containers reach it at `host.docker.internal`:
 
 ```sh
 sh bench/netem/link.sh set 50 0 20
-docker compose -f bench/netem/docker-compose.yml exec -d server agent-b -addr :7000 -llm llama3.2:1b -ollama http://host.docker.internal:11434
-docker compose -f bench/netem/docker-compose.yml exec client agent-a -addr server:7000 -llm qwen2.5:1.5b -ollama http://host.docker.internal:11434
+docker compose -f bench/netem/docker-compose.yml exec -d server agent-b -addr :7000 -llm qwen2.5:1.5b -ollama http://host.docker.internal:11434
+docker compose -f bench/netem/docker-compose.yml exec client agent-a -addr server:7000 -llm llama3.2:1b -ollama http://host.docker.internal:11434
 ```
 
 Ollama listens only on 127.0.0.1 by default; if the containers cannot reach it, start it with `OLLAMA_HOST=0.0.0.0 ollama serve`.
-
-### Web UI for the demo
-
-`demo-web` runs the same agent from the browser. It is agent A; for each session it starts agent B as a separate process (the same binary, `demo-web agent-b`) on a free port, so the chat still crosses a real TCP connection between two processes.
-
-```sh
-ollama serve                                  # in its own terminal, if it is not running
-go run ./agents/cmd/demo-web                  # then open http://127.0.0.1:8080
-```
-
-- **Setup:** pick each agent's model from those in Ollama (agent A defaults to `qwen2.5:1.5b`, agent B to `llama3.2:1b`), agent B's system prompt, agent A's task, the safety limit in rounds, the `CANCEL` threshold, and the size of the log agent A can ask for (off, 1 MiB or 4 MiB). Sessions always use MessagePack and English.
-- **Conversation:** the chat as it streams, with the handshake, each request (`TASK_REQUEST` with its stream and priority), each reply's time to first token, and agent A's decisions: the question, the options it had, its choice and its reason. The log's transfer and the lines agent A reads from it show in the chat too. Beside it, every frame on the wire, counters by type and direction, and both processes' logs.
-- **Report:** at the end, how the conversation ended (agent A or the safety limit), the session's numbers (frames, bytes, streams, time to first token, `CANCEL` round trip), what agent A decided and what each protocol feature did, a timeline of every frame per stream, and per-turn and per-type tables. The transcript and the frame log can be downloaded.
-
-The sessions are also appended to `logs/` as below. One session runs at a time; Stop ends it and its agent B.
 
 ### Demo logs
 
@@ -156,7 +128,7 @@ Both agents append to two files in `logs/` (git-ignored; `-log-dir` changes the 
 | `logs/conversation.md` | agent-a, with `-llm` | What the two models said, turn by turn, each reply of agent B with its ABP stream, frame count and time to first token. |
 
 ```sh
-grep -v ' DATA \| WINDOW_UPDATE ' logs/abp-trace.log   # the trace without the bulk body frames
+grep -v ' DATA \| WINDOW_UPDATE ' logs/abp-trace.log   # the trace without the blob's body frames
 grep 'stream=7 ' logs/abp-trace.log                     # one task from request to CANCEL
 ```
 
@@ -206,15 +178,74 @@ go test ./frame -run '^$' -fuzz '^FuzzReadFrame$' -fuzztime 30s
 go test ./frame -run '^$' -fuzz '^FuzzHello$' -fuzztime 30s
 ```
 
-## Evaluation plan
+## Evaluation
 
-Compare ABP with HTTP/1.1 and HTTP/2 using the same language, workloads, and TLS configuration. Measurements include:
+ABP is compared with HTTP/1.1 (pool of 6 connections, as in browsers) and cleartext HTTP/2 (h2c), both carrying JSON-RPC. All servers are written in Go and serve the same skills. Measurements include throughput, p50/p95/p99 latency, time to first token (TTFB) and bytes per task.
 
-- Throughput: messages/s and MB/s.
-- Latency: p50/p95/p99 request-response latency and streamed-update time-to-first-byte.
-- Overhead: bytes per message.
+| Experiment | What varies | Runs |
+| --- | --- | ---: |
+| 1. Concurrency | 1–1,000 concurrent tasks, 1 KiB text | 48 |
+| 2. Message size | 64 B–1 MiB, text and binary | 90 |
+| 3. Network conditions | 10–200 ms RTT × 0–5% loss, 100 concurrent tasks | 180 |
+| 4. Streaming TTFB | the same grid, 50 tokens 20 ms apart, 100 concurrent streams | 180 |
+| 5. Urgent messages | small urgent requests during bulk transfers, 50 ms RTT, 20 Mbit/s | 135 |
 
-Planned variables include 1–1,000 concurrent tasks, payloads from 64 B to 1 MB, and emulated network conditions using Linux `tc-netem` (10–200 ms RTT and 0–5% packet loss).
+## Results
+
+Each value is the median of 3 repeats at commit `c58e94e`, without TLS. Loss is per direction. The experiments ran on different machines, so compare protocols within one table, not numbers across tables.
+
+**Concurrency** (experiment 1, 100 concurrent tasks, no emulated delay)
+
+| | ABP | HTTP/1.1 | HTTP/2 |
+| --- | ---: | ---: | ---: |
+| Tasks per second | 90,764 | 36,071 | 25,822 |
+| p99 latency | 3.7 ms | 5.4 ms | 8.4 ms |
+
+**Bytes on the wire per task** (experiment 2, request plus response)
+
+| Payload each way | ABP | HTTP/1.1 | HTTP/2 |
+| --- | ---: | ---: | ---: |
+| 64 B text | 177 B | 548 B | 335 B |
+| 1 KiB binary | 2,099 B | 3,155 B | 2,948 B |
+| 1 MiB text | 2.10 MB | 2.10 MB | 2.10 MB |
+| 1 MiB binary | 2.10 MB | 2.80 MB | 2.80 MB |
+
+**Request latency under delay and loss** (experiment 3, p50, 50 ms RTT)
+
+| Loss | ABP | HTTP/1.1 | HTTP/2 |
+| --- | ---: | ---: | ---: |
+| 0% | 51 ms | 870 ms | 51 ms |
+| 1% | 303 ms | 931 ms | 299 ms |
+| 5% | 745 ms | 1,287 ms | 809 ms |
+
+**Time to first token** (experiment 4, 100 ms RTT)
+
+| | ABP | HTTP/1.1 | HTTP/2 |
+| --- | ---: | ---: | ---: |
+| 0% loss, p50 | 0.10 s | 17.0 s | 0.10 s |
+| 5% loss, p50 | 0.32 s | 18.4 s | 2.14 s |
+| 5% loss, p99 | 1.15 s | 19.3 s | 5.15 s |
+
+**Urgent message latency during 8 bulk transfers** (experiment 5, p50)
+
+| Loss | ABP | HTTP/1.1 | HTTP/2 |
+| --- | ---: | ---: | ---: |
+| 0% | 0.22 s | 4.74 s | 0.78 s |
+| 1% | 0.24 s | 6.25 s | 2.13 s |
+| 5% | 0.67 s | 24.2 s | 5.35 s |
+
+What the results show:
+
+- ABP helps most with small messages, binary payloads, urgent messages during bulk transfers, and token streams on lossy networks.
+- For plain request-response traffic over a slow network, ABP and HTTP/2 perform about the same. For large text payloads, the byte savings disappear.
+- Packet loss slows every ABP stream, because they share one TCP connection.
+
+Limitations:
+
+- HTTP/1.1 is limited by its 6 connections in many of these tests. With an unlimited pool and 1,000 concurrent tasks it reached 84,838 tasks/s against 80,925 for ABP, with a higher p99 (68 ms against 23 ms).
+- HTTP/1.1 can win when a connection is free: with 2 bulk transfers and 1% loss, its urgent messages took 56 ms (p50) against 223 ms for ABP.
+- Results at high loss vary between repeats, and 3 repeats is a small sample.
+- Experiments 6 (codec ablation) and 7 (server push) were not run, so the gain from MessagePack is not separated from the gain from framing.
 
 ## Team
 
